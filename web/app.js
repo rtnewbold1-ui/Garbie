@@ -98,11 +98,14 @@ async function imageToInlineData(src){
  return {data:c.toDataURL('image/jpeg',.85).split(',')[1],mimeType:'image/jpeg'};
 }
 async function aiScan(src,isDemo){
- /* Android: Firebase.ai generativeModel gemini-4-hydrogen, fallback gemini-3.5-flash-lite.
-    Web equivalent is Firebase AI Logic + GoogleAIBackend (Gemini Developer API,
-    no-cost Spark tier). The Gemini key stays server-side in the Firebase project. */
+ /* Firebase AI Logic + GoogleAIBackend (Gemini Developer API, no-cost Spark).
+    SDK must be current: firebase-ai.js did not exist in firebasejs 11.0.2, so
+    the old import failed before any model call. Models verified Dec 2026 on
+    firebase.google.com/docs/ai-logic/models: gemini-3.8-flash and
+    gemini-3.5-flash-lite are stable general-use; gemini-2.5-flash is
+    deprecated/auto-routed and gemini-2.0-flash shut down Jun 2026. */
  await ensureDb(); if(!firebaseApp)throw new Error('Firebase not ready');
- const {getAI,getGenerativeModel,GoogleAIBackend,Schema}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-ai.js');
+ const {getAI,getGenerativeModel,GoogleAIBackend,Schema}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-ai.js');
  const item=Schema.object({properties:{
   name:Schema.string(),category:Schema.enumString({enum:FIND_CATEGORIES}),
   estimatedMinUsd:Schema.integer(),estimatedMaxUsd:Schema.integer(),
@@ -121,7 +124,8 @@ async function aiScan(src,isDemo){
  const inline=await imageToInlineData(src);
  const prompt=[{inlineData:inline},{text:'Identify every hidden treasure worth grabbing in this dumpster diving or curbside photo. Return accurate bounding boxes (0 to 1000), realistic resale ranges in USD, maker marks to verify in person, quick-flip tips, and safety notes. Up to 8 treasures, highest value first.'}];
  let lastErr=null;
- for(const modelName of ['gemini-4-hydrogen','gemini-3.5-flash-lite']){
+ const scanErrors=[];
+ for(const modelName of ['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-4-hydrogen']){
   try{
    const model=getGenerativeModel(ai,{model:modelName,systemInstruction,
     generationConfig:{responseMimeType:'application/json',responseSchema:schema,maxOutputTokens:8192}});
@@ -129,9 +133,9 @@ async function aiScan(src,isDemo){
    const parsed=JSON.parse(result.response.text());
    parsed.treasures=(parsed.treasures||[]).slice(0,8);
    return parsed;
-  }catch(e){lastErr=e;console.warn('scan model',modelName,e);}
+  }catch(e){lastErr=e;scanErrors.push(modelName+': '+(e.code?e.code+' ':'')+(e.message||e));console.warn('scan model',modelName,e);}
  }
- throw lastErr||new Error('AI scan failed');
+ const err=new Error(scanErrors.join(' | ')||'AI scan failed');err.code=lastErr?.code;err.scanErrors=scanErrors;throw err;
 }
 async function runScan(src,isDemo){
  if(scanBusy)return;scanBusy=true;
@@ -145,8 +149,10 @@ async function runScan(src,isDemo){
   saveScanSummary(r);
  }catch(e){
   console.warn('AI scan unavailable',e);
-  if(isDemo){renderScanResult(DEMO_SCAN);$('#scanStatus').textContent='Demo appraisal shown — live AI needs AI Logic enabled for the web app (see README).';}
-  else{$('#scanStatus').textContent='⚠️ Live AI appraisal unavailable right now ('+(e.message||e)+'). Try the sample pile, or check AI Logic / App Check setup in the README.';toast('⚠️ Scan AI unavailable — see note under the photo.',5000);}
+  const detail=(e.scanErrors?.length?e.scanErrors.join(' · '):(e.code?e.code+': ':'')+(e.message||e));
+  const hint=/app.?check|403|permission/i.test(detail)?'App Check may still be enforcing — wait 15 min after unenforcing, or register the web app in App Check.':/404|not.?found|model/i.test(detail)?'Model not available to this project — check AI Logic model access in Firebase console.':/429|quota|resource/i.test(detail)?'AI quota/rate limit hit — wait a bit and retry.':'Check AI Logic is enabled for the web app in Firebase console.';
+  if(isDemo){renderScanResult(DEMO_SCAN);$('#scanStatus').textContent='Demo appraisal shown — live AI failed: '+detail+' '+hint;}
+  else{$('#scanStatus').textContent='⚠️ Live AI appraisal unavailable: '+detail+' '+hint;toast('⚠️ Scan AI unavailable — see note under the photo.',6000);}
  }finally{$('#scanLine').hidden=true;scanBusy=false;}
 }
 [$('#scanFile'),$('#scanTake')].forEach(inp=>inp.onchange=e=>{
@@ -261,7 +267,7 @@ async function deletePin(id){
  if(!await ensureDb()){toast('⚠️ Firebase not ready yet — pin not trashed. Try again in a moment.');return false;}
  toast(`🗑 Trashing ${label}…`);
  try{
-  const {doc,deleteDoc}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  const {doc,deleteDoc}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
   await deleteDoc(doc(db,'pickups',id));
   finds=finds.filter(x=>x.id!==id); /* onSnapshot confirms; remove now so it vanishes instantly */
   map.closePopup();render();
@@ -347,13 +353,13 @@ function renderStash(){
  $$('[data-stash-card]').forEach(c=>c.onclick=()=>openEditor(stashFinds.find(f=>f.id===c.dataset.stashCard)));
 }
 async function stashCollection(name){
- const {collection}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+ const {collection}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
  return collection(db,'users',uid,name);
 }
 async function saveTreasure(t,status='SPOTTED'){
  if(!await ensureDb()||!uid){toast('⚠️ Sign-in not ready — could not save.');return false;}
  try{
-  const {addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  const {addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
   await addDoc(await stashCollection('finds'),{userId:uid,name:t.name,category:t.category||'OTHER',
    estimatedMinUsd:+t.estimatedMinUsd||0,estimatedMaxUsd:+t.estimatedMaxUsd||0,soldPriceUsd:null,
    rarity:t.rarity||'COMMON',condition:t.condition||'FAIR',status,
@@ -365,7 +371,7 @@ async function saveTreasure(t,status='SPOTTED'){
 async function saveScanSummary(r){
  if(!db||!uid)return;
  try{
-  const {addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  const {addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
   await addDoc(await stashCollection('scans'),{userId:uid,pileHeadline:r.pileHeadline||'',summary:r.summary||'',
    treasureCount:r.treasures.length,
    totalMinUsd:r.treasures.reduce((a,t)=>a+(+t.estimatedMinUsd||0),0),
@@ -378,7 +384,7 @@ async function markFind(id,status){
  let soldPriceUsd=null;
  if(status==='SOLD'){const v=prompt('Sold for how much? ($)','');if(v===null)return;soldPriceUsd=parseFloat(v)||null;}
  try{
-  const {doc,updateDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  const {doc,updateDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
   const patch={status,updatedAt:serverTimestamp()};if(soldPriceUsd!==null)patch.soldPriceUsd=soldPriceUsd;
   await updateDoc(doc(db,'users',uid,'finds',id),patch);
   toast(status==='SOLD'?'💸 Marked sold!':'🏷 Marked listed!');
@@ -413,7 +419,7 @@ $('#editorForm').onsubmit=async e=>{
   soldPriceUsd:fd.get('soldPriceUsd')?parseFloat(fd.get('soldPriceUsd')):null,
   brandClue:fd.get('brandClue')||'',notes:fd.get('notes')||'',flipTip:fd.get('flipTip')||'',safetyNote:fd.get('safetyNote')||''};
  try{
-  const {addDoc,doc,updateDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  const {addDoc,doc,updateDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
   if(editingId)await updateDoc(doc(db,'users',uid,'finds',editingId),{...data,updatedAt:serverTimestamp()});
   else await addDoc(await stashCollection('finds'),{...data,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
   $('#editorSheet').hidden=true;toast('💎 Stash saved!');
@@ -422,7 +428,7 @@ $('#editorForm').onsubmit=async e=>{
 $('#editorDelete').onclick=async()=>{
  if(!editingId||!confirm('Trash this find?'))return;
  try{
-  const {doc,deleteDoc}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  const {doc,deleteDoc}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
   await deleteDoc(doc(db,'users',uid,'finds',editingId));
   $('#editorSheet').hidden=true;toast('🗑 Find trashed.');
  }catch(e){$('#editorStatus').textContent=e.message;}
@@ -610,7 +616,7 @@ map.on('dblclick',e=>openHoney(e.latlng));
 })();
 
 async function addPickup(data){
- const {collection,addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+ const {collection,addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
  return addDoc(collection(db,'pickups'),{
   claimedByUid:'',posterLabel:'Kealy (web)',estimatedMinUsd:0,estimatedMaxUsd:0,
   status:'AVAILABLE',visibility:'PUBLIC',userId:uid,
@@ -670,7 +676,7 @@ $('#composer').addEventListener('click',e=>{if(e.target.id==='composer')$('#comp
 $('#gpsBtn').onclick=()=>{const f=$('#postForm');field(f,'latitude').value=myPos.lat.toFixed(6);field(f,'longitude').value=myPos.lon.toFixed(6);locate(false);};
 async function updateStatus(id,status){
  if(!await ensureDb()){alert('Firebase not configured yet.');return;}
- const {doc,updateDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+ const {doc,updateDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
  try{await updateDoc(doc(db,'pickups',id),{status,claimedByUid:status==='CLAIMED'?uid:'',updatedAt:serverTimestamp()});}
  catch(e){alert('Could not update: '+e.message+' (rules may need claim update clause)');}
 }
@@ -777,7 +783,7 @@ addUserZone=function(latlng){
  const zones=JSON.parse(localStorage.getItem('garbie-user-zones')||'[]');
  renderUserZones();
  if(zones.length>before&&db&&uid){
-  import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js').then(async({addDoc,collection,serverTimestamp})=>{
+  import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js').then(async({addDoc,collection,serverTimestamp})=>{
    try{await addDoc(collection(db,'users',uid,'pickupZones'),{userId:uid,...zones[zones.length-1],createdAt:serverTimestamp(),updatedAt:serverTimestamp()});}catch(e){console.warn('zone sync',e);}
   });
  }
@@ -807,7 +813,7 @@ function updateAccountUI(){
 async function subscribeStash(){
  stashUnsubs.forEach(u=>{try{u();}catch(e){}});stashUnsubs=[];
  if(!db||!uid){stashFinds=[];scanHistory=[];renderStash();return;}
- const {collection,query,orderBy,onSnapshot}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+ const {collection,query,orderBy,onSnapshot}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
  const mk=(name,set)=>onSnapshot(query(collection(db,'users',uid,name),orderBy('createdAt','desc')),
   snap=>{set(snap.docs.map(d=>({id:d.id,...d.data()})));renderStash();},
   err=>console.warn(name,err));
@@ -817,7 +823,7 @@ async function subscribeStash(){
 $('#googleBtn').onclick=async()=>{
  if(!auth){toast('⚠️ Firebase not ready yet.');return;}
  const {GoogleAuthProvider,signInWithPopup,linkWithPopup,signOut,signInAnonymously}=
-  await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js');
+  await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
  try{
   if(currentUser&&!currentUser.isAnonymous){await signOut(auth);await signInAnonymously(auth);toast('Signed out — back to guest stash.');return;}
   const provider=new GoogleAuthProvider();
@@ -834,18 +840,18 @@ $('#googleBtn').onclick=async()=>{
 };
 async function initFirebase(){
  if(!window.GARBIE_FIREBASE_CONFIG){$('#status').textContent='⚠️ Firebase web config not added yet — map/zones work, live finds need README steps.';render();return;}
- const {initializeApp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js');
+ const {initializeApp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
  firebaseApp=initializeApp(window.GARBIE_FIREBASE_CONFIG);
  /* Optional App Check (reCAPTCHA Enterprise site key) — required by AI Logic
     enforcement for some projects; set window.GARBIE_RECAPTCHA_SITE_KEY to enable. */
  if(window.GARBIE_RECAPTCHA_SITE_KEY){
   try{
-   const {initializeAppCheck,ReCaptchaEnterpriseProvider}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app-check.js');
+   const {initializeAppCheck,ReCaptchaEnterpriseProvider}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js');
    initializeAppCheck(firebaseApp,{provider:new ReCaptchaEnterpriseProvider(window.GARBIE_RECAPTCHA_SITE_KEY),isTokenAutoRefreshEnabled:true});
   }catch(e){console.warn('App Check',e);}
  }
- const {getAuth,signInAnonymously,onAuthStateChanged}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js');
- const {getFirestore,collection,query,where,orderBy,limit,onSnapshot}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+ const {getAuth,signInAnonymously,onAuthStateChanged}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
+ const {getFirestore,collection,query,where,orderBy,limit,onSnapshot}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
  db=getFirestore(firebaseApp);auth=getAuth(firebaseApp);
  await new Promise(resolve=>{
   let first=true;
@@ -861,4 +867,4 @@ async function initFirebase(){
  },err=>{$('#status').textContent='Live finds error: '+err.message;});
 }
 
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=7',{updateViaCache:'none'}).catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=8',{updateViaCache:'none'}).catch(()=>{});

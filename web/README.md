@@ -18,9 +18,12 @@ Hero image is embedded in hero.js (original Garbie Kealy Edition art).
 PNG icons generated locally at web/icons/*.png were not pushed (binary);
 SVG icon is used until PNGs are added via a normal git checkout.
 
-## Scan AI (v7)
-Android uses Firebase AI Logic (`Firebase.ai`, gemini-4-hydrogen with
-gemini-3.5-flash-lite fallback). Web now uses the same service via
+## Scan AI (v8)
+Web uses Firebase JS SDK 13.5.1 (all modules; firebase-ai.js did not exist
+in the old 11.0.2 pin, which broke Scan before any model call). Model chain:
+gemini-3.8-flash -> gemini-3.5-flash-lite -> gemini-4-hydrogen (stable per
+firebase.google.com/docs/ai-logic/models, Dec 2026; gemini-2.5-flash is
+deprecated/auto-routed, gemini-2.0-flash shut down). Same service via
 `firebase/ai` + `GoogleAIBackend` (Gemini Developer API) — available on the
 no-cost Spark plan, no Gemini API key in the page, no Cloud Functions needed.
 Console steps if live scan errors:
