@@ -879,19 +879,28 @@ async function initFirebase(){
  }
  const {getAuth,signInAnonymously,onAuthStateChanged}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
  const {getFirestore,collection,query,where,orderBy,limit,onSnapshot}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
- db=getFirestore(firebaseApp);auth=getAuth(firebaseApp);
- await new Promise(resolve=>{
+ /* CRITICAL: Garbie data lives in the AI Studio named Firestore database,
+   NOT (default) — this project has no (default) database at all, so
+   getFirestore(firebaseApp) silently read 0 finds / hung retrying.
+   Same database id as firebase.json + Android firebase_applet_config. */
+ db=getFirestore(firebaseApp,'ai-studio-android-garbie-51354774-01af-4171-8b45-a633f97652ff');auth=getAuth(firebaseApp);
+ $('#status').textContent='⏳ Signing in & loading live finds…';
+ await Promise.race([new Promise(resolve=>{
   let first=true;
   onAuthStateChanged(auth,async user=>{
    currentUser=user;uid=user?.uid||null;updateAccountUI();
    if(user){subscribeStash();if(first){first=false;resolve();}}
    else if(first){first=false;try{await signInAnonymously(auth);}catch(e){firebaseError=e;console.warn('Anonymous sign-in',e);$('#status').textContent='⚠️ Anonymous sign-in failed: '+e.message;}resolve();}
   });
- });
+ }),new Promise((_,rej)=>setTimeout(()=>rej(new Error('sign-in timed out after 15s — check connection and refresh')),15000))]);
  const q=query(collection(db,'pickups'),where('visibility','==','PUBLIC'),orderBy('createdAt','desc'),limit(100));
- onSnapshot(q,snap=>{finds=snap.docs.map(d=>({id:d.id,...d.data()}));
-  $('#status').textContent=`${finds.length} free finds · updates automatically ✨`;render();checkProximity();
- },err=>{$('#status').textContent='Live finds error: '+err.message;});
+ let gotSnap=false;
+ const snapWatch=setTimeout(()=>{if(!gotSnap)$('#status').textContent='⚠️ Live finds not loading (no response in 15s) — check connection, then refresh. If this persists, screenshot this line.';},15000);
+ onSnapshot(q,snap=>{gotSnap=true;clearTimeout(snapWatch);finds=snap.docs.map(d=>({id:d.id,...d.data()}));
+  $('#status').textContent=finds.length?`${finds.length} free finds · updates automatically ✨`:'0 free finds — connected, but the database returned none. Screenshot this line if Android shows finds.';
+  render();checkProximity();
+ },err=>{gotSnap=true;clearTimeout(snapWatch);firebaseError=err;console.warn('Live finds',err);
+  $('#status').textContent='⚠️ Live finds error ('+(err.code||'unknown')+'): '+err.message+' — screenshot this line.';toast('⚠️ Live finds error: '+err.message,7000);});
 }
 
 /* Startup — actually start Firebase (was defined but never called, so db/uid/
@@ -903,4 +912,4 @@ firebaseReady=initFirebase().catch(e=>{
  toast('⚠️ Firebase failed to start: '+(e.message||e),7000);
 });
 
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=10',{updateViaCache:'none'}).catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=11',{updateViaCache:'none'}).catch(()=>{});
