@@ -167,7 +167,7 @@ function bindCards(scope){
  });
  $$(scope+' [data-delete]').forEach(b=>b.onclick=async()=>{
   if(!confirm('Delete this pin?'))return;
-  if(!db)return;
+  if(!await ensureDb())return;
   const {doc,deleteDoc}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
   try{await deleteDoc(doc(db,'pickups',b.dataset.delete));}
   catch(e){alert('Could not delete: '+e.message);}
@@ -231,7 +231,8 @@ function renderStash(){
 $('#stashFab').onclick=()=>{showTab('drops');openHoney({lat:myPos.lat,lng:myPos.lon});};
 
 /* Map + zones (preserved) */
-const map=L.map('map',{zoomControl:false}).setView([myPos.lat,myPos.lon],15);
+const map=L.map('map',{zoomControl:false,tapHold:true}).setView([myPos.lat,myPos.lon],15);
+map.doubleClickZoom.disable(); /* double-tap/click opens honeycomb, like Android */
 const street=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'});
 const aerial=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'Esri'});
 let baseLayer=street.addTo(map);
@@ -257,14 +258,14 @@ function toggleBtn(btn,on,pink){
 $('#trashToggle').onclick=e=>{trashOn=!trashOn;toggleBtn(e.target,trashOn);refreshZones();};
 $('#zonesBtn').onclick=e=>{zonesOn=!zonesOn;toggleBtn(e.target,zonesOn);refreshZones();};
 $('#alleysToggle').onclick=e=>{alleysOn=!alleysOn;toggleBtn(e.target,alleysOn,true);
- document.querySelector('.leaflet-tile-pane').style.filter=alleysOn?'sepia(.35) hue-rotate(35deg) saturate(.75)':'';};
-document.querySelector('.leaflet-tile-pane').style.filter='sepia(.35) hue-rotate(35deg) saturate(.75)';
+ (document.querySelector('.leaflet-tile-pane')||{style:{}}).style.filter=alleysOn?'sepia(.35) hue-rotate(35deg) saturate(.75)':'';};
+(document.querySelector('.leaflet-tile-pane')||{style:{}}).style.filter='sepia(.35) hue-rotate(35deg) saturate(.75)';
 $$('.layer-chip').forEach(b=>b.onclick=()=>{
  $$('.layer-chip').forEach(x=>x.classList.toggle('active',x===b));
  map.removeLayer(baseLayer);
  baseLayer=b.dataset.layer==='aerial'?aerial:street;
  baseLayer.addTo(map);
- document.querySelector('.leaflet-tile-pane').style.filter=b.dataset.layer==='alley'?'sepia(.35) hue-rotate(35deg) saturate(.75)':'';
+ (document.querySelector('.leaflet-tile-pane')||{style:{}}).style.filter=b.dataset.layer==='alley'?'sepia(.35) hue-rotate(35deg) saturate(.75)':'';
 });
 $('#locateBtn').onclick=()=>locate(true);
 $('#routeBtn').onclick=()=>$('#alleysToggle').click();
@@ -294,18 +295,44 @@ function setHoneyMode(mode){
 }
 $('#modeReturn').onclick=()=>setHoneyMode('RETURN_LATER');
 $('#modeFree').onclick=()=>setHoneyMode('FREE_PICKUP');
+let honeyOpenedAt=0;
 function openHoney(latlng){
  honeyLatLng=latlng||{lat:myPos.lat,lng:myPos.lon};
  $('#honeyCoords').textContent=`${honeyLatLng.lat.toFixed(5)},  ${honeyLatLng.lng.toFixed(5)}`;
- renderHoneycomb();$('#honeySheet').hidden=false;
+ setHoneyMode(honeyMode);
+ renderHoneycomb();$('#honeySheet').hidden=false;honeyOpenedAt=Date.now();
 }
 $('#honeyClose').onclick=()=>$('#honeySheet').hidden=true;
-$('#honeySheet').addEventListener('click',e=>{if(e.target.id==='honeySheet')$('#honeySheet').hidden=true;});
+/* ignore the click that ends the long-press which just opened the sheet */
+$('#honeySheet').addEventListener('click',e=>{if(e.target.id==='honeySheet'&&Date.now()-honeyOpenedAt>450)$('#honeySheet').hidden=true;});
 $('#fab').onclick=()=>openHoney({lat:myPos.lat,lng:myPos.lon});
-let pressTimer=null;
-map.on('mousedown touchstart',e=>{pressTimer=setTimeout(()=>openHoney(e.latlng),650);});
-map.on('mouseup touchend move',()=>clearTimeout(pressTimer));
+/* Long-press: Leaflet maps do NOT fire touchstart/touchend (only click/dblclick/
+   mousedown/mouseup/contextmenu/...), so the old handler never ran on phones.
+   Android long-press + desktop right-click arrive as contextmenu; iOS Safari
+   gets a simulated contextmenu via tapHold:true above. A native pointer
+   long-press timer covers everything else. */
+map.on('contextmenu',e=>openHoney(e.latlng));
 map.on('dblclick',e=>openHoney(e.latlng));
+(function(){
+ const el=map.getContainer();let timer=null,start=null,fired=false;
+ const cancel=()=>{clearTimeout(timer);timer=null;start=null;};
+ el.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;
+  if(e.target.closest('.leaflet-popup,.leaflet-control'))return;
+  start={x:e.clientX,y:e.clientY};fired=false;clearTimeout(timer);
+  timer=setTimeout(()=>{
+   fired=true;
+   const r=el.getBoundingClientRect();
+   openHoney(map.containerPointToLatLng(L.point(e.clientX-r.left,e.clientY-r.top)));
+  },550);
+ });
+ el.addEventListener('pointermove',e=>{
+  if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>14)cancel();
+ });
+ ['pointerup','pointercancel','pointerleave'].forEach(t=>el.addEventListener(t,cancel));
+ /* swallow the click ending a long-press so it can't hit the sheet backdrop */
+ el.addEventListener('click',e=>{if(fired){e.preventDefault();e.stopPropagation();fired=false;}},true);
+})();
 
 async function addPickup(data){
  const {collection,addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
@@ -317,7 +344,7 @@ async function addPickup(data){
 async function instantDrop(stickerId){
  selectedSticker=stickerId;
  const st=stickerById(stickerId);
- if(!db){alert('Firebase not configured yet.');return;}
+ if(!await ensureDb()){alert('Firebase not configured yet.');return;}
  try{
   await addPickup({title:st.label,category:'OTHER',sticker:stickerId,dropType:honeyMode,
    locationHint:'',notes:honeyMode==='RETURN_LATER'?'Return later pin':'Free pickup pin',
@@ -326,12 +353,19 @@ async function instantDrop(stickerId){
   $('#status').textContent=`${st.emoji} ${st.label} dropped!`;
  }catch(e){alert('Could not drop pin: '+e.message);}
 }
+const field=(form,name)=>form.elements.namedItem(name);
+function renderComposerStickers(){
+ $('#composerStickers').innerHTML=STICKERS.map(s=>`<button type="button" data-csticker="${s.id}" class="${s.id===selectedSticker?'sel':''}" style="background:${s.color}" title="${esc(s.label)}">${s.emoji}</button>`).join('');
+ $$('[data-csticker]').forEach(b=>b.onclick=()=>{selectedSticker=b.dataset.csticker;renderComposerStickers();
+  $('#composerSticker').textContent=`Sticker: ${stickerById(selectedSticker).emoji} ${stickerById(selectedSticker).label}`;});
+}
 $('#detailedBtn').onclick=()=>{
  $('#honeySheet').hidden=true;
- const f=$('#postForm');
- f.latitude.value=honeyLatLng.lat.toFixed(6);f.longitude.value=honeyLatLng.lng.toFixed(6);
- f.dropType.value=honeyMode;
- $('#composerSticker').textContent=`Sticker: ${stickerById(selectedSticker).emoji} ${stickerById(selectedSticker).label} — tap a sticker in the honeycomb first to change it.`;
+ const f=$('#postForm'),ll=honeyLatLng||{lat:myPos.lat,lng:myPos.lon};
+ field(f,'latitude').value=ll.lat.toFixed(6);field(f,'longitude').value=ll.lng.toFixed(6);
+ field(f,'dropType').value=honeyMode;
+ $('#composerSticker').textContent=`Sticker: ${stickerById(selectedSticker).emoji} ${stickerById(selectedSticker).label}`;
+ renderComposerStickers();
  $('#composer').hidden=false;
 };
 function addUserZone(latlng){
@@ -344,7 +378,7 @@ function addUserZone(latlng){
   .bindTooltip(`${day} zone`,{permanent:true,className:'zone-label'}).addTo(userZones);
  $('#status').textContent=`📅 ${day} trash zone set here.`;
 }
-$('#trashZoneBtn').onclick=()=>{$('#honeySheet').hidden=true;addUserZone(honeyLatLng);};
+$('#trashZoneBtn').onclick=()=>{$('#honeySheet').hidden=true;addUserZone(honeyLatLng||{lat:myPos.lat,lng:myPos.lon});};
 $('#addZoneBtn').onclick=()=>addUserZone({lat:myPos.lat,lng:myPos.lon});
 JSON.parse(localStorage.getItem('garbie-user-zones')||'[]').forEach(z=>{
  L.circle([z.lat,z.lng],{radius:250,color:'#E82C7C',fillColor:zoneColors[z.day]||'#FFD6E8',fillOpacity:.4})
@@ -353,17 +387,18 @@ JSON.parse(localStorage.getItem('garbie-user-zones')||'[]').forEach(z=>{
 
 /* Detailed composer */
 $('#composerClose').onclick=()=>$('#composer').hidden=true;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#honeySheet').hidden=true;$('#composer').hidden=true;}});
 $('#composer').addEventListener('click',e=>{if(e.target.id==='composer')$('#composer').hidden=true;});
-$('#gpsBtn').onclick=()=>{const f=$('#postForm');f.latitude.value=myPos.lat.toFixed(6);f.longitude.value=myPos.lon.toFixed(6);locate(false);};
+$('#gpsBtn').onclick=()=>{const f=$('#postForm');field(f,'latitude').value=myPos.lat.toFixed(6);field(f,'longitude').value=myPos.lon.toFixed(6);locate(false);};
 async function updateStatus(id,status){
- if(!db){alert('Firebase not configured yet.');return;}
+ if(!await ensureDb()){alert('Firebase not configured yet.');return;}
  const {doc,updateDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
  try{await updateDoc(doc(db,'pickups',id),{status,claimedByUid:status==='CLAIMED'?uid:'',updatedAt:serverTimestamp()});}
  catch(e){alert('Could not update: '+e.message+' (rules may need claim update clause)');}
 }
 $('#postForm').onsubmit=async e=>{
  e.preventDefault();
- if(!db){$('#postStatus').textContent='Firebase not configured yet.';return;}
+ if(!await ensureDb()){$('#postStatus').textContent='Firebase not configured yet.';return;}
  const fd=new FormData(e.target);
  const lat=parseFloat(fd.get('latitude')),lon=parseFloat(fd.get('longitude'));
  try{
@@ -376,6 +411,12 @@ $('#postForm').onsubmit=async e=>{
 };
 
 /* Firebase (preserved) */
+let firebaseReady=null;
+async function ensureDb(){
+ if(db)return true;
+ if(firebaseReady){let t;try{await Promise.race([firebaseReady,new Promise(r=>t=setTimeout(r,8000))]);}catch(e){}clearTimeout(t);}
+ return !!db;
+}
 async function initFirebase(){
  if(!window.GARBIE_FIREBASE_CONFIG){$('#status').textContent='⚠️ Firebase web config not added yet — map/zones work, live finds need README steps.';render();return;}
  const {initializeApp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js');
@@ -390,5 +431,6 @@ async function initFirebase(){
  },err=>{$('#status').textContent='Live finds error: '+err.message;});
 }
 showTab('scan');render();
-initFirebase().catch(e=>{$('#status').textContent='Firebase error: '+e.message;});
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+firebaseReady=initFirebase();
+firebaseReady.catch(e=>{$('#status').textContent='Firebase error: '+e.message;});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});

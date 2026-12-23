@@ -1,7 +1,7 @@
-const CACHE='garbie-v3-parity2';
-const SHELL=['.','index.html','styles.css','app.js','hero.js','assets.js','firebase-config.js','zones.geojson','manifest.webmanifest','icons/icon.svg'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL))));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x))))));
+const CACHE='garbie-v5-honeycomb';
+const SHELL=['.','index.html','styles.css','app.js?v=5','hero.js?v=5','assets.js?v=5','firebase-config.js?v=5','zones.geojson','manifest.webmanifest','icons/icon.svg'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
   if(e.request.method!=='GET')return;
   // Never cache Firestore/Auth data; shell only, network-first for navigation.
