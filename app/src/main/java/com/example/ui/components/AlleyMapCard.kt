@@ -82,6 +82,8 @@ import com.example.util.AlleyOverlayData
 import com.example.util.AlleyOverlayService
 import com.example.util.GeoCoords
 import com.example.util.MappedBinSpot
+import com.example.util.MetropolisTrashZones
+import com.example.util.TrashZonePolygon
 import com.example.util.PickupScheduleHelper
 import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
@@ -168,6 +170,7 @@ private class AlleyAndPinsOverlay(
     var alleyData: AlleyOverlayData? = null
     var showAlleys: Boolean = true
     var pickupZones: List<PickupZone> = emptyList()
+    var trashZones: List<TrashZonePolygon> = emptyList()
     var showZones: Boolean = true
     var userLocation: GeoCoords? = null
     var pins: List<PinDrop> = emptyList()
@@ -236,9 +239,30 @@ private class AlleyAndPinsOverlay(
         textAlign = Paint.Align.CENTER
     }
 
+    private val trashZoneFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
+    private val trashZoneStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private val trashZoneLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 11f * density
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+
     override fun draw(canvas: Canvas?, mapView: MapView?, shadow: Boolean) {
         if (shadow || canvas == null || mapView == null) return
         val proj = mapView.projection ?: return
+
+        // 0a. Metropolis trash pickup day zones (official city polygons, under everything)
+        if (showZones && trashZones.isNotEmpty() && mapView.zoomLevelDouble >= 11.0) {
+            drawTrashZones(canvas, proj)
+        }
 
         // 0. Shaded Trash / Bulk / Recycling Pickup Zones (under alleys & stickers)
         if (showZones && pickupZones.isNotEmpty()) {
@@ -345,6 +369,61 @@ private class AlleyAndPinsOverlay(
         }
         if (selectedIndex >= 0) {
             drawPin(canvas, proj, pins[selectedIndex], selectedIndex + 1, isSelected = true)
+        }
+    }
+
+    private fun drawTrashZones(canvas: Canvas, proj: org.osmdroid.views.Projection) {
+        for (zone in trashZones) {
+            reusablePath.reset()
+            reusablePath.fillType = Path.FillType.EVEN_ODD
+            for (ring in zone.rings) {
+                if (ring.size < 3) continue
+                proj.toPixels(ring[0], reusablePoint)
+                reusablePath.moveTo(reusablePoint.x.toFloat(), reusablePoint.y.toFloat())
+                for (i in 1 until ring.size) {
+                    proj.toPixels(ring[i], reusablePoint)
+                    reusablePath.lineTo(reusablePoint.x.toFloat(), reusablePoint.y.toFloat())
+                }
+                reusablePath.close()
+            }
+            trashZoneFillPaint.color = AndroidColor.argb(
+                100,
+                AndroidColor.red(zone.color),
+                AndroidColor.green(zone.color),
+                AndroidColor.blue(zone.color)
+            )
+            canvas.drawPath(reusablePath, trashZoneFillPaint)
+            trashZoneStrokePaint.color = AndroidColor.argb(
+                200,
+                AndroidColor.red(zone.color),
+                AndroidColor.green(zone.color),
+                AndroidColor.blue(zone.color)
+            )
+            canvas.drawPath(reusablePath, trashZoneStrokePaint)
+            reusablePath.fillType = Path.FillType.WINDING
+        }
+        // Day labels (largest polygon per day only, set at load time)
+        for (zone in trashZones) {
+            if (!zone.showLabel) continue
+            proj.toPixels(zone.labelPoint, reusablePoint)
+            val cx = reusablePoint.x.toFloat()
+            val cy = reusablePoint.y.toFloat()
+            val textWidth = trashZoneLabelPaint.measureText(zone.day)
+            val padH = 7f * density
+            val pillH = 18f * density
+            reusableRect.set(cx - textWidth / 2f - padH, cy - pillH / 2f, cx + textWidth / 2f + padH, cy + pillH / 2f)
+            fillPaint.color = AndroidColor.argb(225, 255, 255, 255)
+            canvas.drawRoundRect(reusableRect, pillH / 2f, pillH / 2f, fillPaint)
+            trashZoneStrokePaint.color = AndroidColor.argb(
+                220,
+                AndroidColor.red(zone.color),
+                AndroidColor.green(zone.color),
+                AndroidColor.blue(zone.color)
+            )
+            canvas.drawRoundRect(reusableRect, pillH / 2f, pillH / 2f, trashZoneStrokePaint)
+            trashZoneLabelPaint.color = AndroidColor.argb(255, 33, 33, 33)
+            val textY = cy - (trashZoneLabelPaint.descent() + trashZoneLabelPaint.ascent()) / 2f
+            canvas.drawText(zone.day, cx, textY, trashZoneLabelPaint)
         }
     }
 
@@ -488,6 +567,8 @@ fun AlleyMapCard(
     var mapError by remember { mutableStateOf<String?>(null) }
     var honeycombCoords by remember { mutableStateOf<GeoCoords?>(null) }
 
+    val trashZones = remember(context) { MetropolisTrashZones.load(context) }
+
     val customOverlay = remember(density) {
         AlleyAndPinsOverlay(
             density = density,
@@ -584,6 +665,7 @@ fun AlleyMapCard(
         customOverlay.alleyData = alleyData
         customOverlay.showAlleys = showAlleyHighlight
         customOverlay.pickupZones = pickupZones
+        customOverlay.trashZones = trashZones
         customOverlay.showZones = showZonesOverlay
         customOverlay.pins = pins
         customOverlay.userLocation = userLocation
