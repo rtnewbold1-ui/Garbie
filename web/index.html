@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Garbie — Find free treasures near you</title>
+<meta name="description" content="Free curb finds and trash pickup zones for Kealy.">
+<meta name="theme-color" content="#e91e63">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Garbie">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <img id="hero" alt="Garbie Kealy Edition — dumpster diving treasure hunter">
+  <div>
+    <h1>GARBIE</h1>
+    <p>Find free treasures near you</p>
+    <p class="reserved">RESERVED FOR KEALY 💖</p>
+    <p id="today"></p>
+  </div>
+</header>
+<nav>
+  <button data-tab="finds" class="active">Finds</button>
+  <button data-tab="map">Treasure Map</button>
+  <button data-tab="post">Post</button>
+  <button data-tab="install">Install</button>
+</nav>
+<main>
+  <section id="tab-finds">
+    <input id="search" type="search" placeholder="Search free finds…" aria-label="Search free finds">
+    <div id="chips"></div>
+    <p id="status">Loading…</p>
+    <div id="finds"></div>
+  </section>
+  <section id="tab-map" hidden>
+    <label><input type="checkbox" id="zonesToggle" checked> Trash days</label>
+    <div id="map"></div>
+    <p class="note">Dashed edges (Paducah, Murray) = approximate. Metropolis &amp; Carbondale exact.</p>
+    <div id="legend"></div>
+  </section>
+  <section id="tab-post" hidden>
+    <form id="postForm">
+      <input name="title" required placeholder="What did you find?">
+      <select name="category">
+        <option>FURNITURE</option><option>ELECTRONICS</option><option>PLANTS</option>
+        <option>BOOKS</option><option>KIDS</option><option>KITCHEN</option>
+        <option>CLOTHING</option><option>SPORTS</option><option>TOYS</option>
+        <option>DECOR</option><option>GARDEN</option><option selected>OTHER</option>
+      </select>
+      <input name="locationHint" placeholder="Town / area">
+      <textarea name="notes" placeholder="Notes"></textarea>
+      <button>Post free find</button>
+      <p id="postStatus"></p>
+    </form>
+  </section>
+  <section id="tab-install" hidden>
+    <h2>Add to iPhone Home Screen</h2>
+    <ol>
+      <li>Open this page in <strong>Safari</strong></li>
+      <li>Tap <strong>Share</strong></li>
+      <li>Tap <strong>Add to Home Screen</strong></li>
+      <li>Tap <strong>Add</strong> — Garbie lives on your phone like an app</li>
+    </ol>
+  </section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="hero.js"></script>
+<script src="firebase-config.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
