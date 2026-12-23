@@ -1,17 +1,32 @@
 {
-  "firestore": [
-    {
-      "database": "ai-studio-android-garbie-51354774-01af-4171-8b45-a633f97652ff",
-      "rules": "firestore.rules"
-    }
-  ],
-  "emulators": {
-    "firestore": {
-      "host": "127.0.0.1",
-      "port": 8085
+    "emulators": {
+        "firestore": {
+            "host": "127.0.0.1",
+            "port": 8085
+        },
+        "ui": {
+            "enabled": false
+        }
     },
-    "ui": {
-      "enabled": false
+    "firestore": [
+        {
+            "database": "ai-studio-android-garbie-51354774-01af-4171-8b45-a633f97652ff",
+            "rules": "firestore.rules"
+        }
+    ],
+    "hosting": {
+        "ignore": [
+            "firebase.json",
+            "**/.*",
+            "**/node_modules/**"
+        ],
+        "public": "web",
+        "rewrites": [
+            {
+                "destination": "/index.html",
+                "source": "**"
+            }
+        ],
+        "site": "gen-lang-client-0394086119"
     }
-  }
 }
