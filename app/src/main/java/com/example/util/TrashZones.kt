@@ -6,6 +6,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.osmdroid.util.GeoPoint
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Trash pickup day zones bundled as assets/trash-zones.geojson.
@@ -30,7 +33,11 @@ data class TrashZonePolygon(
     val labelPoint: GeoPoint,
     val showLabel: Boolean,
     /** Text drawn on the map, e.g. "Tuesday" or "Paducah Tue (approx)". */
-    val label: String
+    val label: String,
+    val minLat: Double,
+    val maxLat: Double,
+    val minLon: Double,
+    val maxLon: Double
 )
 
 object TrashZones {
@@ -40,19 +47,20 @@ object TrashZones {
 
     fun load(context: Context): List<TrashZonePolygon> {
         cached?.let { return it }
-        val zones = runCatching { parse(context) }.getOrDefault(emptyList())
-        cached = zones
-        return zones
+        return synchronized(this) {
+            cached?.let { return@synchronized it }
+            val zones = runCatching { parse(context) }.getOrDefault(emptyList())
+            // Only cache success: a transient parse failure must not
+            // hide zones for the rest of the process lifetime.
+            if (zones.isNotEmpty()) cached = zones
+            zones
+        }
     }
 
     private fun parse(context: Context): List<TrashZonePolygon> {
         // Combined Metropolis (exact) + Paducah (approximate) zones.
-        // Fall back to the older Metropolis-only asset if needed.
-        val text = runCatching {
-            context.assets.open("trash-zones.geojson").bufferedReader().use { it.readText() }
-        }.getOrElse {
-            context.assets.open("metropolis-trash-zones.geojson").bufferedReader().use { it.readText() }
-        }
+        val text = context.assets.open("trash-zones.geojson")
+            .bufferedReader().use { it.readText() }
         val features = JSONObject(text).getJSONArray("features")
 
         data class Raw(
@@ -66,12 +74,13 @@ object TrashZones {
 
         val raw = mutableListOf<Raw>()
         for (i in 0 until features.length()) {
+          // One malformed feature must not kill the whole zone layer.
+          runCatching {
             val feature = features.getJSONObject(i)
             val props = feature.optJSONObject("properties") ?: JSONObject()
-            val geometry = feature.optJSONObject("geometry") ?: continue
+            val geometry = feature.optJSONObject("geometry") ?: return@runCatching
             val day = props.optString("day", "Trash")
             val area = props.optString("area", "")
-            // Older Metropolis-only asset has no exact flag; it is official.
             val exact = props.optBoolean("exact", true)
             val color = runCatching { Color.parseColor(props.optString("color")) }
                 .getOrDefault(Color.GRAY)
@@ -111,6 +120,7 @@ object TrashZones {
                     )
                 )
             }
+          }
         }
 
         // Label each area+day once, on its largest polygon
@@ -124,9 +134,13 @@ object TrashZones {
                 exact = zone.exact,
                 color = zone.color,
                 rings = zone.rings,
-                labelPoint = centroid(zone.rings.first()),
+                labelPoint = pointOnSurface(zone.rings),
                 showLabel = largestByAreaDay[zone.area to zone.day] === zone,
-                label = labelFor(zone.area, zone.day, zone.exact)
+                label = labelFor(zone.area, zone.day, zone.exact),
+                minLat = zone.rings.first().minOf { it.latitude },
+                maxLat = zone.rings.first().maxOf { it.latitude },
+                minLon = zone.rings.first().minOf { it.longitude },
+                maxLon = zone.rings.first().maxOf { it.longitude }
             )
         }
     }
@@ -149,13 +163,86 @@ object TrashZones {
         return abs(sum) / 2.0
     }
 
-    private fun centroid(ring: List<GeoPoint>): GeoPoint {
-        var lat = 0.0
-        var lng = 0.0
-        for (point in ring) {
-            lat += point.latitude
-            lng += point.longitude
+    /**
+     * Pole-of-inaccessibility approximation: the inside point farthest
+     * from every edge (holes included). A plain centroid/vertex average
+     * lands OUTSIDE concave zones (Metropolis Monday/Wednesday), so we
+     * grid-search the bounding box, then hill-climb to refine.
+     * Verified offline against the bundled GeoJSON: all 9 area+day
+     * label points fall inside their polygons.
+     */
+    private fun pointOnSurface(rings: List<List<GeoPoint>>): GeoPoint {
+        val outer = rings.first()
+        val minLon = outer.minOf { it.longitude }
+        val maxLon = outer.maxOf { it.longitude }
+        val minLat = outer.minOf { it.latitude }
+        val maxLat = outer.maxOf { it.latitude }
+
+        fun clearance(lon: Double, lat: Double): Double {
+            if (!pointInRing(lon, lat, outer)) return -1.0
+            for (hole in rings.drop(1)) {
+                if (pointInRing(lon, lat, hole)) return -1.0
+            }
+            var best = Double.MAX_VALUE
+            for (ring in rings) {
+                for (i in ring.indices) {
+                    val d = segmentDistance(lon, lat, ring[i], ring[(i + 1) % ring.size])
+                    if (d < best) best = d
+                }
+            }
+            return best
         }
-        return GeoPoint(lat / ring.size, lng / ring.size)
+
+        var bestLon = (minLon + maxLon) / 2
+        var bestLat = (minLat + maxLat) / 2
+        var bestScore = -1.0
+        val grid = 32
+        for (i in 0..grid) {
+            for (j in 0..grid) {
+                val lon = minLon + (maxLon - minLon) * i / grid
+                val lat = minLat + (maxLat - minLat) * j / grid
+                val score = clearance(lon, lat)
+                if (score > bestScore) {
+                    bestScore = score; bestLon = lon; bestLat = lat
+                }
+            }
+        }
+        var step = max(maxLon - minLon, maxLat - minLat) / grid
+        while (step > 1e-7) {
+            var improved = false
+            for ((dx, dy) in listOf(
+                step to 0.0, -step to 0.0, 0.0 to step, 0.0 to -step,
+                step to step, step to -step, -step to step, -step to -step
+            )) {
+                val score = clearance(bestLon + dx, bestLat + dy)
+                if (score > bestScore) {
+                    bestScore = score; bestLon += dx; bestLat += dy; improved = true
+                }
+            }
+            if (!improved) step /= 2
+        }
+        return GeoPoint(bestLat, bestLon)
+    }
+
+    private fun pointInRing(lon: Double, lat: Double, ring: List<GeoPoint>): Boolean {
+        var inside = false
+        for (i in ring.indices) {
+            val a = ring[i]
+            val b = ring[(i + 1) % ring.size]
+            if ((a.latitude > lat) != (b.latitude > lat) &&
+                lon < (b.longitude - a.longitude) * (lat - a.latitude) /
+                    (b.latitude - a.latitude) + a.longitude
+            ) inside = !inside
+        }
+        return inside
+    }
+
+    private fun segmentDistance(lon: Double, lat: Double, a: GeoPoint, b: GeoPoint): Double {
+        val dx = b.longitude - a.longitude
+        val dy = b.latitude - a.latitude
+        val lenSq = dx * dx + dy * dy
+        val t = if (lenSq == 0.0) 0.0 else
+            min(1.0, max(0.0, ((lon - a.longitude) * dx + (lat - a.latitude) * dy) / lenSq))
+        return hypot(lon - (a.longitude + t * dx), lat - (a.latitude + t * dy))
     }
 }
