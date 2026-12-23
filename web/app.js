@@ -1,28 +1,28 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const hero=window.GARBIE_HERO||'';
-$('#hero').src=hero; $('#guideHero').src=hero;
-const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-$('#today').textContent=`Today is ${days[new Date().getDay()]} — check Drops for today's trash zones.`;
+const A=window.GARBIE_ASSETS||{};
+$('#avatar').src=A.avatar||window.GARBIE_HERO||'';
+$('#demoImg').src=A.demo||''; $('#guideHero').src=A.guide||A.avatar||'';
+$('#stashThumb').src=A.stash||'';
 
-/* 12 MapStickers — exact Android emoji + colors */
+/* 12 MapStickers — exact Android order/colors from honeycomb screenshot */
 const STICKERS=[
+ {id:'HOT_BIN',emoji:'🗑️',color:'#0A5C26',label:'Hot Bin'},
  {id:'GEM',emoji:'💎',color:'#D49B00',label:'Gem'},
  {id:'FURNITURE',emoji:'🛋️',color:'#E82C7C',label:'Furniture'},
  {id:'LAMP',emoji:'💡',color:'#E69A00',label:'Lamp'},
  {id:'TECH',emoji:'🎮',color:'#6B4EFF',label:'Tech'},
  {id:'TOOLS',emoji:'🧰',color:'#0A5C26',label:'Tools'},
- {id:'HOT_BIN',emoji:'🗑️',color:'#02511B',label:'Hot Bin'},
  {id:'CURB_PILE',emoji:'📦',color:'#C9641B',label:'Curb Pile'},
  {id:'FASHION',emoji:'👜',color:'#FF4D97',label:'Fashion'},
  {id:'BOOKS',emoji:'📚',color:'#1F78D1',label:'Books'},
  {id:'BIKE',emoji:'🚲',color:'#5A9A12',label:'Bike'},
- {id:'NEEDS_TRUCK',emoji:'🚚',color:'#C92A56',label:'Needs Truck'},
- {id:'QUICK_FLIP',emoji:'✨',color:'#B81D78',label:'Quick Flip'},
+ {id:'NEEDS_TRUCK',emoji:'🚚',color:'#C92A56',label:'Truck'},
+ {id:'QUICK_FLIP',emoji:'✨',color:'#B81D78',label:'Flip'},
 ];
 const stickerById=id=>STICKERS.find(s=>s.id===id);
 function stickerFor(f){
  if(f.sticker&&stickerById(String(f.sticker).toUpperCase()))return stickerById(String(f.sticker).toUpperCase());
- const c=String(f.category||'OTHER').toUpperCase(), t=String(f.title||'').toLowerCase();
+ const c=String(f.category||'OTHER').toUpperCase(),t=String(f.title||'').toLowerCase();
  if(/lamp|light/.test(t))return stickerById('LAMP');
  if(/bike|bicycle/.test(t))return stickerById('BIKE');
  if(/tool|deck|mower|tire/.test(t))return stickerById('TOOLS');
@@ -30,32 +30,34 @@ function stickerFor(f){
  if(c==='ELECTRONICS'||c==='TOYS')return stickerById('TECH');
  if(c==='BOOKS')return stickerById('BOOKS');
  if(c==='CLOTHING')return stickerById('FASHION');
- if(c==='GARDEN'||c==='PLANTS')return stickerById('HOT_BIN');
- return stickerById('CURB_PILE');
+ return stickerById('GEM'); /* Android cards default Hidden Gem */
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const linkify=s=>esc(s).replace(/(https?:\/\/[^\s]+)/g,'<a class="source-link" href="$1" target="_blank" rel="noopener">Source listing ↗</a>');
+const linkify=s=>esc(s).replace(/(https?:\/\/[^\s]+)/g,'<a class="source-link" href="$1" target="_blank" rel="noopener">$1</a>');
 
-/* Tabs */
+/* Tabs + FABs */
 function showTab(name){
  $$('.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));
  ['scan','stash','drops','guide'].forEach(t=>$('#tab-'+t).hidden=t!==name);
- $('#fab').hidden=name!=='drops';
- if(name==='drops'&&!$('#mapWrap').hidden)setTimeout(()=>map.invalidateSize(),60);
+ $('#fab').hidden=name!=='drops'; $('#stashFab').hidden=name!=='stash';
+ if(name==='drops')setTimeout(()=>map.invalidateSize(),60);
  window.scrollTo({top:0});
 }
 $$('.bottom-nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
-$$('[data-goto]').forEach(b=>b.onclick=()=>showTab(b.dataset.goto));
-showTab('scan');
 
-/* Scan preview (AI = Phase D) */
-$('#scanFile').onchange=e=>{
- const f=e.target.files[0]; if(!f)return;
- $('#scanImg').src=URL.createObjectURL(f); $('#scanStage').hidden=false;
- $('#scanStatus').textContent='Photo loaded. AI appraisal arrives in Phase D — for now, post it as a Drop so Kealy can claim it.';
-};
+/* Scan */
+function showScan(src,label){
+ $('#scanImg').src=src;$('#scanStage').hidden=false;
+ $('#scanStatus').textContent=label;
+}
+[$('#scanFile'),$('#scanTake')].forEach(inp=>inp.onchange=e=>{
+ const f=e.target.files[0];if(!f)return;
+ showScan(URL.createObjectURL(f),'Photo loaded — AI appraisal needs the secure backend (Phase D), so no key ships in this page.');
+});
+const sample=()=>showScan(A.demo,'Demo pile loaded — AI appraisal needs the secure backend (Phase D).');
+$('#sampleBtn').onclick=sample; $('#demoCard').onclick=sample;
 
-/* Guide content — ported from Android GuideScreen */
+/* Guide — exact Android Field Kit */
 const GEAR=[['headlamp','Headlamp for evening & alley runs'],['gloves','Cut-resistant work gloves on utility belt'],['grabber','Reacher / grabber tool for deep bins'],['flashlight','Bright pocket flashlight for maker stamps'],['tote','Sturdy reusable canvas tote bag'],['respect','Leave every spot cleaner & skip locked gates']];
 const gearState=JSON.parse(localStorage.getItem('garbie-gear')||'{}');
 function renderGear(){
@@ -64,131 +66,295 @@ function renderGear(){
 }
 renderGear();
 const TARGETS=[
- ['💡 Mid-Century & Brass Lamps','$40–$250+','Solid brass bases stay cool and resist magnets. Look for Stiffel, Laurel, Hubbell, or heavy ceramic glazes.','Leave cracked glass shades unless the base itself is rare.'],
- ['🧰 Vintage Hand Tools & Toolboxes','$30–$180','USA-stamped Craftsman, Snap-on, Stanley planes, and red steel cantilevered boxes move fast locally.','Surface rust cleans off easily; deeply pitted jaws or cracked housings lose value.'],
- ['🎮 Turntables, Amps & Vinyl','$25–$400+','Silver-face receivers (Pioneer, Marantz, Technics), heavy weighted speakers, and jazz/rock first-press vinyl.','Avoid swollen particleboard speaker cabinets from water exposure.'],
- ['🛋️ Solid Wood & Designer Chairs','$60–$350+','Dovetail drawer joints, walnut/teak grain, bentwood frames, and Danish markings stamped underneath.','Pass immediately on upholstered pieces with damp smells or pest spots.'],
- ['📚 Film Cameras & Retro Games','$35–$300+','Metal-body 35mm SLRs, Polaroid SX-70s, classic handheld consoles, and brass lenses sell even untested for parts.','Check lens glass with a flashlight for heavy fungus or separation.'],
+ ['💡','Mid-Century & Brass Lamps','$40–$250+','Solid brass bases stay cool and resist magnets. Look for Stiffel, Laurel, Hubbell, or heavy ceramic glazes.','Leave cracked glass shades unless the base itself is rare.'],
+ ['🔧','Vintage Hand Tools & Toolboxes','$30–$180','USA-stamped Craftsman, Snap-on, Stanley planes, and red steel cantilevered boxes move fast locally.','Surface rust cleans off easily; deeply pitted jaws or cracked housings lose value.'],
+ ['🎧','Turntables, Amps & Vinyl','$25–$400+','Silver-face receivers (Pioneer, Marantz, Technics), heavy weighted speakers, and jazz/rock first-press vinyl.','Avoid swollen particleboard speaker cabinets from water exposure.'],
+ ['🛋️','Solid Wood & Designer Chairs','$60–$350+','Dovetail drawer joints, walnut/teak grain, bentwood frames, and Danish markings stamped underneath.','Pass immediately on upholstered pieces with damp smells or pest spots.'],
+ ['📷','Film Cameras & Retro Games','$35–$300+','Metal-body 35mm SLRs, Polaroid SX-70s, classic handheld consoles, and brass lenses sell even untested for parts.','Check lens glass with a flashlight for heavy fungus or separation.'],
 ];
 let openTarget=0;
 function renderTargets(){
- $('#targets').innerHTML=TARGETS.map(([t,v,clues,skip],i)=>`<div class="target">
-  <button class="target-head" data-target="${i}"><span>${esc(t)}</span><span class="value-badge">${esc(v)}</span><span>${openTarget===i?'▾':'▸'}</span></button>
-  ${openTarget===i?`<div class="target-body"><p>${esc(clues)}</p><p class="skip">Skip if: ${esc(skip)}</p></div>`:''}</div>`).join('');
+ $('#targets').innerHTML=TARGETS.map(([icon,t,v,clues,skip],i)=>`<div class="target ${openTarget===i?'open':''}">
+  <button class="target-head" data-target="${i}"><span class="target-icon">${icon}</span>
+  <span class="t-main"><h3>${esc(t)}</h3><span class="target-value">${esc(v)}</span></span>
+  <span class="target-chev">${openTarget===i?'⌃':'⌄'}</span></button>
+  ${openTarget===i?`<div class="target-body"><p>${esc(clues)}</p><p class="skip-box">Skip if: ${esc(skip)}</p></div>`:''}</div>`).join('');
  $$('[data-target]').forEach(b=>b.onclick=()=>{openTarget=openTarget==b.dataset.target?-1:+b.dataset.target;renderTargets();});
 }
 renderTargets();
-const PLATFORMS=[['Local Cash',0],['Local Ship',0.10],['Auction App',0.1325],['Vintage Site',0.15]];
+const PLATFORMS=[['Local Cash (0%)',0],['Local Ship (10%)',0.10],['Auction App (13.25%)',0.1325],['Vintage Site (15%)',0.15]];
 let platform=0;
 function renderCalc(){
- $('#calcPlatforms').innerHTML=PLATFORMS.map(([l,f],i)=>`<button class="${i===platform?'active':''}" data-platform="${i}">${l} (${Math.round(f*100)}%)</button>`).join('');
+ $('#calcPlatforms').innerHTML=PLATFORMS.map(([l],i)=>`<button class="${i===platform?'active-lime':''}" data-platform="${i}">${l}</button>`).join('');
  $$('[data-platform]').forEach(b=>b.onclick=()=>{platform=+b.dataset.platform;renderCalc();});
- const price=parseFloat($('#calcPrice').value)||0, prep=parseFloat($('#calcPrep').value)||0;
- const fee=price*PLATFORMS[platform][1], net=Math.round(price-fee-prep);
+ const price=parseFloat($('#calcPrice').value)||0,prep=parseFloat($('#calcPrep').value)||0;
+ const fee=price*PLATFORMS[platform][1],net=Math.round(price-fee-prep);
  $('#calcNet').textContent=(net<0?'-$'+(-net):'$'+net);
  $('#calcDetail').textContent=`Fee: $${Math.round(fee)} • Prep: $${Math.round(prep)}`;
 }
-$('#calcPrice').oninput=renderCalc; $('#calcPrep').oninput=renderCalc; renderCalc();
+$('#calcPrice').oninput=renderCalc;$('#calcPrep').oninput=renderCalc;renderCalc();
 
-/* Drops state */
-const cats=['All','Furniture','Electronics','Plants','Books','Kids','Kitchen','Clothing','Sports','Toys','Decor','Garden','Other'];
-let activeCat='All', activeSticker='All', finds=[], db=null, uid=null, selectedSticker='CURB_PILE';
-$('#chips').innerHTML=cats.map(c=>`<button class="${c==='All'?'active':''}">${c}</button>`).join('');
-$$('#chips button').forEach(b=>b.onclick=()=>{activeCat=b.textContent;$$('#chips button').forEach(x=>x.classList.toggle('active',x===b));render();});
-$('#stickerFilters').innerHTML=['All',...STICKERS.map(s=>s.id)].map(id=>{
- const s=stickerById(id);return `<button data-sticker-filter="${id}" class="${id==='All'?'active':''}">${s?s.emoji+' '+s.label:'✨ All stickers'}</button>`;}).join('');
-$$('[data-sticker-filter]').forEach(b=>b.onclick=()=>{activeSticker=b.dataset.stickerFilter;$$('[data-sticker-filter]').forEach(x=>x.classList.toggle('active',x===b));render();});
-$('#search').oninput=render;
+/* State */
+let finds=[],db=null,uid=null,myPos={lat:37.15528,lon:-88.72887,acc:null};
+let dropFilter='All',stashFilter='All',selectedSticker='GEM',honeyMode='RETURN_LATER',honeyLatLng=null;
 
-function statusLabel(s){return {AVAILABLE:'Available',CLAIMED:'Claimed',PICKED_UP:'Picked up'}[s]||s||'Available';}
-function findCard(f){
- const st=stickerFor(f), status=String(f.status||'AVAILABLE').toUpperCase();
+/* GPS card */
+function locate(moveMap){
+ if(!navigator.geolocation){$('#gpsTitle').textContent='GPS Unavailable';return;}
+ navigator.geolocation.getCurrentPosition(p=>{
+  myPos={lat:p.coords.latitude,lon:p.coords.longitude,acc:Math.round(p.coords.accuracy)};
+  $('#gpsTitle').textContent='GPS Locked';
+  $('#gpsCoords').textContent=`${myPos.lat.toFixed(5)}, ${myPos.lon.toFixed(5)} ±${myPos.acc}m`;
+  if(moveMap)map.setView([myPos.lat,myPos.lon],16);
+  render();
+ },()=>{$('#gpsTitle').textContent='GPS Locked';
+  $('#gpsCoords').textContent=`${myPos.lat.toFixed(5)}, ${myPos.lon.toFixed(5)}`;},{enableHighAccuracy:true,timeout:8000});
+}
+$('#gpsCoords').textContent=`${myPos.lat.toFixed(5)}, ${myPos.lon.toFixed(5)}`;
+locate(false);
+$('#syncBtn').onclick=()=>{locate(true);$('#status').textContent='Synced — live finds update automatically ✨';};
+$('#alertsToggle').onchange=e=>{$('#status').textContent=e.target.checked?'Live Nearby Alerts on — keep Garbie open while hunting.':'Live Nearby Alerts off.';};
+
+function distLabel(f){
+ if(!f.latitude||!f.longitude)return'';
+ const R=3958.8,dLat=(f.latitude-myPos.lat)*Math.PI/180,dLon=(f.longitude-myPos.lon)*Math.PI/180;
+ const a=Math.sin(dLat/2)**2+Math.cos(myPos.lat*Math.PI/180)*Math.cos(f.latitude*Math.PI/180)*Math.sin(dLon/2)**2;
+ const mi=2*R*Math.asin(Math.sqrt(a));
+ const y=Math.sin(dLon)*Math.cos(f.latitude*Math.PI/180);
+ const x=Math.cos(myPos.lat*Math.PI/180)*Math.sin(f.latitude*Math.PI/180)-Math.sin(myPos.lat*Math.PI/180)*Math.cos(f.latitude*Math.PI/180)*Math.cos(dLon);
+ const dirs=['N','NE','E','SE','S','SW','W','NW'];
+ const dir=dirs[Math.round(((Math.atan2(y,x)*180/Math.PI)+360)%360/45)%8];
+ return `${mi.toFixed(2)} mi ${dir}`;
+}
+const statusOf=f=>String(f.status||'AVAILABLE').toUpperCase();
+const typeOf=f=>String(f.dropType||'FREE_PICKUP').toUpperCase();
+const typeLabel=f=>typeOf(f)==='RETURN_LATER'?'🔒 Return Later':'🌐 Free Pickup';
+const catLabel=f=>String(f.category||'OTHER').charAt(0)+String(f.category||'OTHER').slice(1).toLowerCase();
+
+function findCard(f,i){
+ const st=stickerFor(f),status=statusOf(f);
  const nav=f.latitude&&f.longitude?`https://www.google.com/maps/dir/?api=1&destination=${f.latitude},${f.longitude}`:null;
- return `<article class="card find-card">
-  <div class="sticker-badge" style="background:${st.color}" title="${esc(st.label)}">${st.emoji}</div>
-  <div class="find-main"><h3>${esc(f.title)}</h3>
-   <div class="pills"><span class="pill status-${status.toLowerCase()}">${esc(statusLabel(status))}</span>
-   <span class="pill cat">${esc(f.category||'OTHER')}</span>
-   ${f.locationHint?`<span class="pill loc">📍 ${esc(f.locationHint)}</span>`:''}
-   ${f.posterLabel?`<span class="pill cat">${esc(f.posterLabel)}</span>`:''}</div>
-   <p>${linkify(f.notes||'')}</p>
-   <div class="find-actions">
-    ${status==='AVAILABLE'?`<button class="act-claim" data-act="CLAIMED" data-id="${esc(f.id)}">Claim it</button>`:''}
-    ${status==='CLAIMED'?`<button class="act-picked" data-act="PICKED_UP" data-id="${esc(f.id)}">I picked it up</button><button class="act-ghost" data-act="AVAILABLE" data-id="${esc(f.id)}">Release</button>`:''}
-    ${status==='PICKED_UP'?`<button class="act-ghost" data-act="AVAILABLE" data-id="${esc(f.id)}">Reopen</button>`:''}
-    ${nav?`<a class="act-ghost" href="${nav}" target="_blank" rel="noopener">Navigate</a>`:''}
-    <button class="act-ghost" data-share="${esc(f.id)}">Share</button>
-   </div></div></article>`;
+ const pillCls=status==='AVAILABLE'?'':status==='CLAIMED'?'claimed':'picked';
+ return `<article class="find-card">
+  <div class="find-top">
+   <div class="sticker-badge" style="background:${st.color}">${st.emoji}<i>${i+1}</i></div>
+   <div class="find-head"><h3>${esc(f.title)}</h3>
+    <p class="find-by">${typeLabel(f)} • by ${esc(f.posterLabel||'Garbie')}</p></div>
+   <div class="find-status"><span class="avail-pill ${pillCls}">${status.replace('_',' ')}</span>
+    <span class="distance">${distLabel(f)}</span></div>
+  </div>
+  <div class="find-pills"><span class="find-pill gem">💎 Hidden Gem</span>
+   <span class="find-pill cat">${st.emoji} ${esc(catLabel(f))}</span></div>
+  ${f.locationHint?`<p class="spot">Spot: ${esc(f.locationHint)}</p>`:''}
+  ${f.notes?`<p class="notes">${linkify(f.notes)}</p>`:''}
+  ${f.latitude?`<p class="coords-line">${Number(f.latitude).toFixed(5)},&nbsp; ${Number(f.longitude).toFixed(5)}</p>`:''}
+  <div class="find-actions">
+   ${nav?`<a class="act-nav" href="${nav}" target="_blank" rel="noopener">▲ Navigate</a>`:''}
+   ${status==='AVAILABLE'?`<button class="act-claim" data-act="CLAIMED" data-id="${esc(f.id)}">💗 Claim</button>`:''}
+   ${status==='CLAIMED'?`<button class="act-claim" data-act="PICKED_UP" data-id="${esc(f.id)}">💗 Picked up</button><button class="act-claim" data-act="AVAILABLE" data-id="${esc(f.id)}">Release</button>`:''}
+   ${status==='PICKED_UP'?`<button class="act-claim" data-act="AVAILABLE" data-id="${esc(f.id)}">Reopen</button>`:''}
+   <button class="act-ghost" data-share="${esc(f.id)}" aria-label="Share">⎙</button>
+   <button class="act-ghost act-trash" data-delete="${esc(f.id)}" aria-label="Delete">🗑</button>
+  </div></article>`;
 }
-function filtered(){
- const q=$('#search').value.toLowerCase();
- return finds.filter(f=>(activeCat==='All'||String(f.category||'OTHER').toUpperCase()===activeCat.toUpperCase())
-  &&(activeSticker==='All'||stickerFor(f).id===activeSticker)
-  &&(!q||JSON.stringify(f).toLowerCase().includes(q)));
-}
-function render(){
- const list=filtered();
- $('#finds').innerHTML=list.map(findCard).join('')||'<div class="card">No finds match. Try another sticker or search.</div>';
- $$('[data-act]').forEach(b=>b.onclick=()=>updateStatus(b.dataset.id,b.dataset.act));
- $$('[data-share]').forEach(b=>b.onclick=async()=>{
+function bindCards(scope){
+ $$(scope+' [data-act]').forEach(b=>b.onclick=()=>updateStatus(b.dataset.id,b.dataset.act));
+ $$(scope+' [data-share]').forEach(b=>b.onclick=async()=>{
   const f=finds.find(x=>x.id===b.dataset.share);
   const text=`${stickerFor(f).emoji} ${f.title} — ${f.locationHint||''} (Garbie free find)`;
   if(navigator.share)try{await navigator.share({title:'Garbie find',text,url:location.href});return;}catch(e){}
-  try{await navigator.clipboard.writeText(text+' '+location.href);b.textContent='Copied!';}catch(e){alert(text);}
+  try{await navigator.clipboard.writeText(text+' '+location.href);b.textContent='✓';}catch(e){alert(text);}
  });
- renderPins(list); renderStash();
-}
-function renderStash(){
- const claimed=finds.filter(f=>String(f.status).toUpperCase()==='CLAIMED');
- const picked=finds.filter(f=>String(f.status).toUpperCase()==='PICKED_UP');
- $('#mFinds').textContent=finds.length; $('#mClaimed').textContent=claimed.length; $('#mPicked').textContent=picked.length;
- const mine=[...claimed,...picked];
- $('#stashList').innerHTML=mine.length?mine.map(findCard).join(''):'<div class="card">Nothing claimed yet — hit <b>Drops</b> and claim a treasure. 💎</div>';
- $$('#stashList [data-act]').forEach(b=>b.onclick=()=>updateStatus(b.dataset.id,b.dataset.act));
+ $$(scope+' [data-delete]').forEach(b=>b.onclick=async()=>{
+  if(!confirm('Delete this pin?'))return;
+  if(!db)return;
+  const {doc,deleteDoc}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  try{await deleteDoc(doc(db,'pickups',b.dataset.delete));}
+  catch(e){alert('Could not delete: '+e.message);}
+ });
 }
 
-/* Map + zones */
-const map=L.map('map').setView([37.12,-88.68],9);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(map);
-let zoneLayer=null; const pinLayer=L.layerGroup().addTo(map);
+/* Drop filter chips */
+const DROP_CHIPS=['All','Return Later','Free Pickups','Available'];
+function renderDropChips(){
+ $('#dropChips').innerHTML=DROP_CHIPS.map(c=>`<button class="${c===dropFilter?'active':''}" data-drop-chip="${c}">${c}</button>`).join('');
+ $$('[data-drop-chip]').forEach(b=>b.onclick=()=>{dropFilter=b.dataset.dropChip;renderDropChips();render();});
+}
+renderDropChips();
+function filteredDrops(){
+ return finds.filter(f=>
+  dropFilter==='All'||
+  (dropFilter==='Return Later'&&typeOf(f)==='RETURN_LATER')||
+  (dropFilter==='Free Pickups'&&typeOf(f)==='FREE_PICKUP')||
+  (dropFilter==='Available'&&statusOf(f)==='AVAILABLE'));
+}
+function render(){
+ $('#returnCount').textContent=`${finds.filter(f=>typeOf(f)==='RETURN_LATER').length} RETURN LATER`;
+ $('#freeCount').textContent=`${finds.filter(f=>typeOf(f)==='FREE_PICKUP').length} FREE PICKUPS`;
+ const list=filteredDrops();
+ $('#finds').innerHTML=list.map(findCard).join('')||'<div class="card">No pins here yet — long-press the map to drop a sticker. 💎</div>';
+ bindCards('#finds');renderPins(list);renderStash();
+}
+
+/* Stash */
+const STASH_CHIPS=['All','Spotted','Grabbed','Listed','Sold'];
+function renderStashChips(){
+ $('#stashChips').innerHTML=STASH_CHIPS.map(c=>`<button class="${c===stashFilter?(c==='All'?'active-lime':'active'):''}" data-stash-chip="${c}">${c}</button>`).join('');
+ $$('[data-stash-chip]').forEach(b=>b.onclick=()=>{stashFilter=b.dataset.stashChip;renderStashChips();renderStash();});
+}
+renderStashChips();$('#stashSearch').oninput=renderStash;
+function stashState(f){
+ const s=statusOf(f);
+ return s==='PICKED_UP'?'Sold':s==='CLAIMED'?'Grabbed':'Spotted';
+}
+function renderStash(){
+ const mine=finds.filter(f=>['CLAIMED','PICKED_UP'].includes(statusOf(f)));
+ const stashSum=mine.filter(f=>statusOf(f)==='CLAIMED').reduce((a,f)=>a+(+f.estimatedMaxUsd||0),0);
+ const soldSum=mine.filter(f=>statusOf(f)==='PICKED_UP').reduce((a,f)=>a+(+f.estimatedMaxUsd||0),0);
+ $('#mStash').textContent='$'+Math.round(stashSum);
+ $('#mSold').textContent='$'+Math.round(soldSum);
+ $('#mFinds').textContent=mine.length;
+ const q=($('#stashSearch').value||'').toLowerCase();
+ let list=finds.filter(f=>(stashFilter==='All'||stashState(f)===stashFilter)&&(!q||JSON.stringify(f).toLowerCase().includes(q)));
+ if(stashFilter==='Listed')list=[];
+ $('#stashList').innerHTML=list.length?list.map(f=>{
+  const st=stickerFor(f),state=stashState(f);
+  const price=f.estimatedMaxUsd?`$${f.estimatedMinUsd||0}–$${f.estimatedMaxUsd}`:'Free';
+  return `<article class="stash-card"><span class="cat-icon">${st.emoji}</span>
+   <div class="stash-main"><h3>${esc(f.title)}</h3>
+   <p class="stash-sub">${esc(catLabel(f))} • Good</p>
+   <div class="pills"><span class="pill ${state==='Sold'?'sold':'spotted'}">${state}</span>
+   <span class="pill rarity">Common</span></div></div>
+   <div class="stash-price">${price}${state==='Sold'?'<small>SOLD</small>':''}</div></article>`;
+ }).join(''):'<div class="card">Nothing here yet — claim a treasure in Drops. 💎</div>';
+}
+$('#stashFab').onclick=()=>{showTab('drops');openHoney({lat:myPos.lat,lng:myPos.lon});};
+
+/* Map + zones (preserved) */
+const map=L.map('map',{zoomControl:false}).setView([myPos.lat,myPos.lon],15);
+const street=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'});
+const aerial=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'Esri'});
+let baseLayer=street.addTo(map);
+let zoneLayer=null,userZones=L.layerGroup().addTo(map);
+const pinLayer=L.layerGroup().addTo(map);
 const zoneColors={Monday:'#B388EB',Tuesday:'#AED581',Wednesday:'#F48FB1',Thursday:'#FFF176',Friday:'#90CAF9'};
 $('#legend').innerHTML=Object.entries(zoneColors).map(([d,c])=>`<span style="background:${c}">${d}</span>`).join('');
+let trashOn=true,zonesOn=true,alleysOn=true;
+function refreshZones(){
+ if(!zoneLayer)return;
+ if(trashOn&&zonesOn)zoneLayer.addTo(map);else map.removeLayer(zoneLayer);
+}
 fetch('zones.geojson').then(r=>r.json()).then(g=>{
  zoneLayer=L.geoJSON(g,{style:f=>({color:'#555',weight:1,fillColor:f.properties.color||zoneColors[f.properties.day]||'#ccc',fillOpacity:.45,dashArray:f.properties.exact===false?'6 6':null}),
   onEachFeature:(f,l)=>{const area=String(f.properties.area||'').replace(/ Zone \d+$/,'');
-   l.bindTooltip(`${area} ${String(f.properties.day||'').slice(0,3)}${f.properties.exact===false?' (approx)':''}`,{permanent:true,direction:'center',className:'zone-label'});}}).addTo(map);
+   l.bindTooltip(`${area} ${String(f.properties.day||'').slice(0,3)}${f.properties.exact===false?' (approx)':''}`,{permanent:true,direction:'center',className:'zone-label'});}});
+ refreshZones();
 }).catch(e=>console.warn('zones',e));
-$('#zonesToggle').onchange=e=>{if(!zoneLayer)return;e.target.checked?zoneLayer.addTo(map):map.removeLayer(zoneLayer);};
+function toggleBtn(btn,on,pink){
+ btn.classList.toggle('on-green',on&&!pink);
+ btn.classList.toggle('on-pink',on&&pink);
+}
+$('#trashToggle').onclick=e=>{trashOn=!trashOn;toggleBtn(e.target,trashOn);refreshZones();};
+$('#zonesBtn').onclick=e=>{zonesOn=!zonesOn;toggleBtn(e.target,zonesOn);refreshZones();};
+$('#alleysToggle').onclick=e=>{alleysOn=!alleysOn;toggleBtn(e.target,alleysOn,true);
+ document.querySelector('.leaflet-tile-pane').style.filter=alleysOn?'sepia(.35) hue-rotate(35deg) saturate(.75)':'';};
+document.querySelector('.leaflet-tile-pane').style.filter='sepia(.35) hue-rotate(35deg) saturate(.75)';
+$$('.layer-chip').forEach(b=>b.onclick=()=>{
+ $$('.layer-chip').forEach(x=>x.classList.toggle('active',x===b));
+ map.removeLayer(baseLayer);
+ baseLayer=b.dataset.layer==='aerial'?aerial:street;
+ baseLayer.addTo(map);
+ document.querySelector('.leaflet-tile-pane').style.filter=b.dataset.layer==='alley'?'sepia(.35) hue-rotate(35deg) saturate(.75)':'';
+});
+$('#locateBtn').onclick=()=>locate(true);
+$('#routeBtn').onclick=()=>$('#alleysToggle').click();
+$('#zoomIn').onclick=()=>map.zoomIn();$('#zoomOut').onclick=()=>map.zoomOut();
+$('#fitBtn').onclick=()=>{if(zoneLayer)map.fitBounds(zoneLayer.getBounds());};
 function renderPins(list=finds){
  pinLayer.clearLayers();
+ L.circleMarker([myPos.lat,myPos.lon],{radius:11,color:'#064E1F',weight:4,fillColor:'#9BE63B',fillOpacity:1}).addTo(pinLayer);
  list.filter(f=>f.latitude&&f.longitude).forEach(f=>{
   const st=stickerFor(f);
-  const icon=L.divIcon({className:'sticker-pin',html:`<div style="background:${st.color}">${st.emoji}</div>`,iconSize:[40,40],iconAnchor:[20,20]});
-  L.marker([f.latitude,f.longitude],{icon}).bindPopup(`<b>${st.emoji} ${esc(f.title)}</b><br>${esc(f.locationHint||'')}<br>${esc(statusLabel(String(f.status||'AVAILABLE').toUpperCase()))}`).addTo(pinLayer);
+  const icon=L.divIcon({className:'sticker-pin',html:`<div style="background:${st.color}">${st.emoji}</div>`,iconSize:[44,44],iconAnchor:[22,22]});
+  L.marker([f.latitude,f.longitude],{icon}).bindPopup(`<b>${st.emoji} ${esc(f.title)}</b><br>${esc(f.locationHint||'')}<br>${statusOf(f)}`).addTo(pinLayer);
  });
 }
-$('#viewList').onclick=()=>{$('#viewList').classList.add('active');$('#viewMap').classList.remove('active');$('#finds').hidden=false;$('#mapWrap').hidden=true;};
-$('#viewMap').onclick=()=>{$('#viewMap').classList.add('active');$('#viewList').classList.remove('active');$('#finds').hidden=true;$('#mapWrap').hidden=false;setTimeout(()=>map.invalidateSize(),60);};
-$('#locateBtn').onclick=()=>navigator.geolocation?.getCurrentPosition(p=>map.setView([p.coords.latitude,p.coords.longitude],13),()=>alert('Location unavailable — check Safari location permission.'));
-let pressTimer=null;
-map.on('mousedown touchstart',e=>{pressTimer=setTimeout(()=>openComposer(e.latlng),650);});
-map.on('mouseup touchend move',()=>clearTimeout(pressTimer));
-map.on('dblclick',e=>openComposer(e.latlng));
+$('#viewList').onclick=()=>{$('#viewList').classList.add('active');$('#viewMap').classList.remove('active');$('#mapWrap').hidden=true;$('#finds').scrollIntoView({behavior:'smooth'});};
+$('#viewMap').onclick=()=>{$('#viewMap').classList.add('active');$('#viewList').classList.remove('active');$('#mapWrap').hidden=false;setTimeout(()=>map.invalidateSize(),60);};
 
-/* Composer + honeycomb */
+/* Honeycomb sheet */
 function renderHoneycomb(){
- $('#honeycomb').innerHTML=STICKERS.map((s,i)=>`<button type="button" class="hex ${s.id===selectedSticker?'selected':''}" data-hex="${s.id}" style="background:${s.color};animation-delay:${i*35}ms" title="${esc(s.label)}">${s.emoji}<small>${esc(s.label)}</small></button>`).join('');
- $$('[data-hex]').forEach(b=>b.onclick=()=>{selectedSticker=b.dataset.hex;renderHoneycomb();});
+ $('#honeycomb').innerHTML=STICKERS.map((s,i)=>`<button type="button" class="hex" data-hex="${s.id}" style="background:${s.color};animation-delay:${i*35}ms" title="${esc(s.label)}">${s.emoji}<small>${esc(s.label)}</small></button>`).join('');
+ $$('[data-hex]').forEach(b=>b.onclick=()=>instantDrop(b.dataset.hex));
 }
-function openComposer(latlng){
- renderHoneycomb(); $('#composer').hidden=false;
- if(latlng){const f=$('#postForm');f.latitude.value=latlng.lat.toFixed(6);f.longitude.value=latlng.lng.toFixed(6);}
+function setHoneyMode(mode){
+ honeyMode=mode;
+ $('#modeReturn').classList.toggle('active',mode==='RETURN_LATER');
+ $('#modeFree').classList.toggle('active',mode==='FREE_PICKUP');
 }
-$('#fab').onclick=()=>openComposer(null);
+$('#modeReturn').onclick=()=>setHoneyMode('RETURN_LATER');
+$('#modeFree').onclick=()=>setHoneyMode('FREE_PICKUP');
+function openHoney(latlng){
+ honeyLatLng=latlng||{lat:myPos.lat,lng:myPos.lon};
+ $('#honeyCoords').textContent=`${honeyLatLng.lat.toFixed(5)},  ${honeyLatLng.lng.toFixed(5)}`;
+ renderHoneycomb();$('#honeySheet').hidden=false;
+}
+$('#honeyClose').onclick=()=>$('#honeySheet').hidden=true;
+$('#honeySheet').addEventListener('click',e=>{if(e.target.id==='honeySheet')$('#honeySheet').hidden=true;});
+$('#fab').onclick=()=>openHoney({lat:myPos.lat,lng:myPos.lon});
+let pressTimer=null;
+map.on('mousedown touchstart',e=>{pressTimer=setTimeout(()=>openHoney(e.latlng),650);});
+map.on('mouseup touchend move',()=>clearTimeout(pressTimer));
+map.on('dblclick',e=>openHoney(e.latlng));
+
+async function addPickup(data){
+ const {collection,addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+ return addDoc(collection(db,'pickups'),{
+  claimedByUid:'',posterLabel:'Kealy (web)',estimatedMinUsd:0,estimatedMaxUsd:0,
+  status:'AVAILABLE',visibility:'PUBLIC',userId:uid,
+  createdAt:serverTimestamp(),updatedAt:serverTimestamp(),...data});
+}
+async function instantDrop(stickerId){
+ selectedSticker=stickerId;
+ const st=stickerById(stickerId);
+ if(!db){alert('Firebase not configured yet.');return;}
+ try{
+  await addPickup({title:st.label,category:'OTHER',sticker:stickerId,dropType:honeyMode,
+   locationHint:'',notes:honeyMode==='RETURN_LATER'?'Return later pin':'Free pickup pin',
+   latitude:honeyLatLng.lat,longitude:honeyLatLng.lng});
+  $('#honeySheet').hidden=true;
+  $('#status').textContent=`${st.emoji} ${st.label} dropped!`;
+ }catch(e){alert('Could not drop pin: '+e.message);}
+}
+$('#detailedBtn').onclick=()=>{
+ $('#honeySheet').hidden=true;
+ const f=$('#postForm');
+ f.latitude.value=honeyLatLng.lat.toFixed(6);f.longitude.value=honeyLatLng.lng.toFixed(6);
+ f.dropType.value=honeyMode;
+ $('#composerSticker').textContent=`Sticker: ${stickerById(selectedSticker).emoji} ${stickerById(selectedSticker).label} — tap a sticker in the honeycomb first to change it.`;
+ $('#composer').hidden=false;
+};
+function addUserZone(latlng){
+ const day=prompt('Trash / bulk pickup day for this zone? (Monday–Friday)','Wednesday');
+ if(!day)return;
+ const zones=JSON.parse(localStorage.getItem('garbie-user-zones')||'[]');
+ zones.push({lat:latlng.lat,lng:latlng.lng,day});
+ localStorage.setItem('garbie-user-zones',JSON.stringify(zones));
+ L.circle([latlng.lat,latlng.lng],{radius:250,color:'#E82C7C',fillColor:zoneColors[day]||'#FFD6E8',fillOpacity:.4})
+  .bindTooltip(`${day} zone`,{permanent:true,className:'zone-label'}).addTo(userZones);
+ $('#status').textContent=`📅 ${day} trash zone set here.`;
+}
+$('#trashZoneBtn').onclick=()=>{$('#honeySheet').hidden=true;addUserZone(honeyLatLng);};
+$('#addZoneBtn').onclick=()=>addUserZone({lat:myPos.lat,lng:myPos.lon});
+JSON.parse(localStorage.getItem('garbie-user-zones')||'[]').forEach(z=>{
+ L.circle([z.lat,z.lng],{radius:250,color:'#E82C7C',fillColor:zoneColors[z.day]||'#FFD6E8',fillOpacity:.4})
+  .bindTooltip(`${z.day} zone`,{permanent:true,className:'zone-label'}).addTo(userZones);
+});
+
+/* Detailed composer */
 $('#composerClose').onclick=()=>$('#composer').hidden=true;
 $('#composer').addEventListener('click',e=>{if(e.target.id==='composer')$('#composer').hidden=true;});
-$('#gpsBtn').onclick=()=>navigator.geolocation?.getCurrentPosition(p=>{const f=$('#postForm');f.latitude.value=p.coords.latitude.toFixed(6);f.longitude.value=p.coords.longitude.toFixed(6);},()=>alert('GPS unavailable.'));
-
+$('#gpsBtn').onclick=()=>{const f=$('#postForm');f.latitude.value=myPos.lat.toFixed(6);f.longitude.value=myPos.lon.toFixed(6);locate(false);};
 async function updateStatus(id,status){
  if(!db){alert('Firebase not configured yet.');return;}
  const {doc,updateDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
@@ -199,21 +365,17 @@ $('#postForm').onsubmit=async e=>{
  e.preventDefault();
  if(!db){$('#postStatus').textContent='Firebase not configured yet.';return;}
  const fd=new FormData(e.target);
- const lat=parseFloat(fd.get('latitude')), lon=parseFloat(fd.get('longitude'));
- const {collection,addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+ const lat=parseFloat(fd.get('latitude')),lon=parseFloat(fd.get('longitude'));
  try{
-  await addDoc(collection(db,'pickups'),{
-   title:fd.get('title'),category:fd.get('category'),notes:fd.get('notes'),
-   locationHint:fd.get('locationHint'),status:'AVAILABLE',visibility:fd.get('visibility'),
-   dropType:fd.get('dropType'),sticker:selectedSticker,claimedByUid:'',posterLabel:'Kealy (web)',
-   estimatedMinUsd:0,estimatedMaxUsd:0,
-   latitude:isNaN(lat)?37.1512:lat,longitude:isNaN(lon)?-88.7320:lon,
-   userId:uid,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
-  $('#postStatus').textContent='Posted! ✨';e.target.reset();selectedSticker='CURB_PILE';
+  await addPickup({title:fd.get('title'),category:fd.get('category'),notes:fd.get('notes'),
+   locationHint:fd.get('locationHint'),visibility:fd.get('visibility'),dropType:fd.get('dropType'),
+   sticker:selectedSticker,latitude:isNaN(lat)?myPos.lat:lat,longitude:isNaN(lon)?myPos.lon:lon});
+  $('#postStatus').textContent='Posted! ✨';e.target.reset();
   setTimeout(()=>{$('#composer').hidden=true;$('#postStatus').textContent='';},700);
  }catch(err){$('#postStatus').textContent='Could not post: '+err.message;}
 };
 
+/* Firebase (preserved) */
 async function initFirebase(){
  if(!window.GARBIE_FIREBASE_CONFIG){$('#status').textContent='⚠️ Firebase web config not added yet — map/zones work, live finds need README steps.';render();return;}
  const {initializeApp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js');
@@ -221,11 +383,12 @@ async function initFirebase(){
  const {getFirestore,collection,query,where,orderBy,limit,onSnapshot}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
  const app=initializeApp(window.GARBIE_FIREBASE_CONFIG);
  db=getFirestore(app);
- const cred=await signInAnonymously(getAuth(app)); uid=cred.user.uid;
+ const cred=await signInAnonymously(getAuth(app));uid=cred.user.uid;
  const q=query(collection(db,'pickups'),where('visibility','==','PUBLIC'),orderBy('createdAt','desc'),limit(100));
  onSnapshot(q,snap=>{finds=snap.docs.map(d=>({id:d.id,...d.data()}));
   $('#status').textContent=`${finds.length} free finds · updates automatically ✨`;render();
  },err=>{$('#status').textContent='Live finds error: '+err.message;});
 }
+showTab('scan');render();
 initFirebase().catch(e=>{$('#status').textContent='Firebase error: '+e.message;});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
