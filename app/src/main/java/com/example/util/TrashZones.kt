@@ -22,6 +22,14 @@ import kotlin.math.min
  * address points (19,128 points). Boundaries between days are interpolated,
  * NOT official route polygons. Drawn with a dashed outline and an
  * "(approx)" label so they are not mistaken for official zones.
+ *
+ * Carbondale, IL: official City REFUSE2022 ArcGIS polygons, Mon-Thu
+ * (no Friday), 6 polygons. exact=true.
+ *
+ * Murray, KY: APPROXIMATE polygons (exact=false), Mon-Fri, derived by
+ * Voronoi-dissolving points sampled along the City's official
+ * SanitationRoutes_2026 route lines (GFL, eff. 2026-04-01). Dashed
+ * outline + "(approx)" label, same as Paducah.
  */
 data class TrashZonePolygon(
     val day: String,
@@ -58,7 +66,7 @@ object TrashZones {
     }
 
     private fun parse(context: Context): List<TrashZonePolygon> {
-        // Combined Metropolis (exact) + Paducah (approximate) zones.
+        // Combined Metropolis + Carbondale (exact), Paducah + Murray (approximate).
         val text = context.assets.open("trash-zones.geojson")
             .bufferedReader().use { it.readText() }
         val features = JSONObject(text).getJSONArray("features")
@@ -168,7 +176,7 @@ object TrashZones {
      * from every edge (holes included). A plain centroid/vertex average
      * lands OUTSIDE concave zones (Metropolis Monday/Wednesday), so we
      * grid-search the bounding box, then hill-climb to refine.
-     * Verified offline against the bundled GeoJSON: all 9 area+day
+     * Verified offline against the bundled GeoJSON: all 18 area+day
      * label points fall inside their polygons.
      */
     private fun pointOnSurface(rings: List<List<GeoPoint>>): GeoPoint {
