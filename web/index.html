@@ -1,106 +1,168 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Garbie — Find free treasures near you</title>
+<title>Garbie — Find treasure where others see trash!</title>
 <meta name="description" content="Garbie dumpster diving treasure hunter — free curb finds and trash pickup zones for Kealy.">
-<meta name="theme-color" content="#E82C7C">
+<meta name="theme-color" content="#FFF0F5">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Garbie">
+<meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Garbie">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Pacifico&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="styles.css">
 </head><body>
-<header class="appbar">
- <div class="wordmark"><span class="wm-pink">Ga</span><span class="wm-green">rbie</span><span class="wm-spark">✨</span></div>
- <div class="ribbon">DUMPSTER DIVING • TREASURE HUNTER</div>
- <div class="dashed-badge">She finds treasure<br>where others see trash!</div>
-</header>
 <main>
  <!-- SCAN -->
  <section id="tab-scan" class="tab">
-  <div class="hero-card">
-   <img id="hero" alt="Garbie Kealy Edition — dumpster diving treasure hunter">
-   <div class="hero-copy"><p class="eyebrow">RESERVED FOR KEALY 💖</p><h2>Find free<br>treasures<br>near you</h2><p id="today"></p>
-   <button class="btn primary" data-goto="drops">FIND TREASURE</button></div>
+  <div class="scan-head">
+   <div><div class="wordmark"><span>G</span><span class="recycle">♻</span><span>rbie</span><span class="wm-spark">✨</span></div>
+   <p class="tagline">Find treasure where others see trash!</p></div>
+   <img id="avatar" class="avatar" alt="Kealy">
   </div>
-  <div class="card">
-   <h3>📸 Treasure Scanner</h3><p class="muted">Snap a curb pile and Garbie appraises it — rarity, value range, flip tips and a Stop Now / Worth Checking / Skip It verdict.</p>
+  <div class="scan-card">
+   <div class="scan-top"><span class="dark-pill">INSTANT PILE APPRAISAL</span><span class="spark-circle">✨</span></div>
+   <h2>Snap a pile, spot the gold!</h2>
+   <div class="scan-btns">
+    <label class="btn lime file-btn">📷&nbsp; Take Photo<input id="scanTake" type="file" accept="image/*" capture="environment" hidden></label>
+    <label class="btn pale file-btn">🖼&nbsp; Choose Photo<input id="scanFile" type="file" accept="image/*" hidden></label>
+   </div>
+   <button id="sampleBtn" class="btn outline-white wide">🔍&nbsp; Try Sample Curb Pile</button>
    <div id="scanStage" class="scan-stage" hidden><img id="scanImg" alt="Your curb pile photo"><div class="scan-line"></div></div>
-   <label class="btn green file-btn">Choose / take photo<input id="scanFile" type="file" accept="image/*" capture="environment" hidden></label>
-   <p id="scanStatus" class="note">AI appraisal is Phase D (needs a secure backend so the key never ships in the page). Photo preview + scan animation work now.</p>
+   <p id="scanStatus" class="scan-note"></p>
   </div>
-  <div class="card"><h3>✨ Collector highlights</h3><ul class="ticks"><li>Live free curb finds, updated hourly</li><li>Trash-day zones: Metropolis &amp; Carbondale exact, Paducah &amp; Murray approx</li><li>Sticker pins, claim &amp; picked-up flow</li></ul>
-  <details><summary>Add to iPhone Home Screen</summary><ol><li>Open in <strong>Safari</strong></li><li>Tap <strong>Share</strong></li><li>Tap <strong>Add to Home Screen</strong> → <strong>Add</strong></li></ol></details></div>
+  <article class="demo-card" id="demoCard">
+   <div class="demo-img"><img id="demoImg" alt="Demo curb pile"><span class="demo-pill">DEMO PILE • TAP TO SCAN</span></div>
+   <div class="demo-copy"><div><h3>No dumpster nearby right now?</h3><p>Demo moving-out pile ready to scan right now</p></div><span class="pink-spark">✨</span></div>
+  </article>
+  <div class="tip-grid">
+   <div class="tip-card"><span class="tip-icon gold-bg">💡</span><h3>Bright Light</h3><p>Step back so silhouettes show</p></div>
+   <div class="tip-card"><span class="tip-icon lime-bg">💡</span><h3>Maker Clues</h3><p>Always peek under bases</p></div>
+  </div>
+  <details class="install"><summary>Add to iPhone Home Screen</summary><ol><li>Open in <strong>Safari</strong></li><li>Tap <strong>Share</strong></li><li>Tap <strong>Add to Home Screen</strong> → <strong>Add</strong></li></ol></details>
  </section>
 
  <!-- STASH -->
  <section id="tab-stash" class="tab" hidden>
-  <h2 class="screen-title">My Haul</h2><p class="screen-sub">Your claimed &amp; picked-up treasures</p>
-  <div class="metrics"><div class="metric"><b id="mFinds">0</b><span>FINDS</span></div><div class="metric"><b id="mClaimed">0</b><span>CLAIMED</span></div><div class="metric"><b id="mPicked">0</b><span>PICKED UP</span></div></div>
+  <div class="screen-head"><div><h2 class="screen-title">My Haul</h2><p class="screen-sub">Your recycle, reuse &amp; relove treasure box</p></div>
+   <div class="head-icons"><span class="history-icon" title="Scan history">↺</span><span class="initial">R</span></div></div>
+  <div class="haul-card">
+   <div><span class="haul-label">EST. STASH</span><b class="gold-text" id="mStash">$0</b></div>
+   <div><span class="haul-label">SOLD</span><b class="lime-text" id="mSold">$0</b></div>
+   <div><span class="haul-label">FINDS</span><b id="mFinds">0</b></div>
+   <img id="stashThumb" alt="Treasure stash">
+  </div>
+  <div class="search-pill"><span>🔍</span><input id="stashSearch" type="search" placeholder="Search your finds…" aria-label="Search your finds"></div>
+  <div id="stashChips" class="chips"></div>
   <div id="stashList"></div>
-  <p class="note">Full Stash editor + sell sheet are Phase C (Google sign-in shares your Android stash).</p>
+  <button id="stashFab" class="fab round" aria-label="Add a find">＋</button>
  </section>
 
  <!-- DROPS -->
  <section id="tab-drops" class="tab" hidden>
-  <h2 class="screen-title">Drops</h2><p class="screen-sub" id="status">Loading live finds…</p>
-  <div class="toolbar">
-   <input id="search" type="search" placeholder="Search free finds…" aria-label="Search free finds">
-   <div class="seg"><button id="viewList" class="active">List</button><button id="viewMap">Map</button></div>
+  <div class="screen-head"><div><h2 class="screen-title">Pin Drops</h2><p class="screen-sub">Mark finds to grab later or share free curb pickups</p></div>
+   <div class="view-toggle"><button id="viewMap" class="active" aria-label="Map view">🗺</button><button id="viewList" aria-label="List view">☰</button></div></div>
+  <div class="gps-card">
+   <div class="gps-row"><span class="gps-icon">◎</span><div class="gps-copy"><h3 id="gpsTitle">GPS Locked</h3><p id="gpsCoords">Locating…</p></div>
+   <button id="syncBtn" class="btn lime sync">↻ Sync</button></div>
+   <div class="gps-pills"><span id="returnCount" class="gps-pill lime-text">0 RETURN LATER</span><span id="freeCount" class="gps-pill gold-text">0 FREE PICKUPS</span></div>
   </div>
-  <div id="chips" class="chips"></div>
-  <div id="stickerFilters" class="chips"></div>
+  <div class="alerts-card"><span class="bell">🔔</span><div class="alerts-copy"><h3>Live Nearby Alerts</h3><p>Get pinged when nearing marked spots</p></div><span class="chev">⌄</span>
+   <label class="switch"><input type="checkbox" id="alertsToggle"><span></span></label></div>
+  <div id="dropChips" class="chips"></div>
+  <p id="status" class="sr-status"></p>
+  <div id="mapWrap">
+   <div class="map-card">
+    <div class="map-head"><h3><span class="route-icon">∿</span> Street &amp; Alley Map</h3>
+     <div class="map-toggles">
+      <button id="trashToggle" class="map-toggle on-green">Trash days</button>
+      <button id="zonesBtn" class="map-toggle on-green">Zones</button>
+      <button id="alleysToggle" class="map-toggle on-pink">Alleys</button>
+     </div></div>
+    <div class="layer-row"><span class="layers-icon">◆</span>
+     <button class="layer-chip active" data-layer="alley">Alley Focus</button>
+     <button class="layer-chip" data-layer="street">Street</button>
+     <button class="layer-chip" data-layer="aerial">Aerial</button></div>
+    <div class="map-shell"><div id="map"></div>
+     <div class="map-controls">
+      <button id="locateBtn" aria-label="My location">◎</button>
+      <button id="routeBtn" class="pink-ctl" aria-label="Alleys">∿</button>
+      <button id="zoomIn" aria-label="Zoom in">＋</button>
+      <button id="zoomOut" aria-label="Zoom out">−</button>
+      <button id="fitBtn" aria-label="Fit zones">⛶</button>
+     </div></div>
+    <div class="legend"><span><i class="lg alley"></i>Alley</span><span><i class="lg service"></i>Service</span><span><i class="lg bin"></i>Bin/Recycle</span><span><i class="lg zone"></i>Zone/Sched</span><span><i class="lg pickup"></i>Pickup</span></div>
+    <div id="legend"></div>
+    <p class="longpress-note"><span>📍</span> Long-press any spot to pop open the Sticker Honeycomb or drop a detailed pin.</p>
+   </div>
+  </div>
+  <div class="zones-card"><span class="cal-icon">📅</span><div><h3>Pickup Zones &amp; Schedules</h3><p>Trash, bulk &amp; recycling days</p></div>
+   <button id="addZoneBtn" class="btn green-dark">＋ Add Zone</button>
+   <p class="zones-copy">Metropolis &amp; Carbondale trash days are exact; Paducah &amp; Murray are approximate (dashed). Add your neighborhood's trash, bulk, or recycling days to shade them right on the map and catch set-out nights.</p></div>
   <div id="finds"></div>
-  <div id="mapWrap" hidden>
-   <div class="map-tools"><label class="pill-check"><input type="checkbox" id="zonesToggle" checked> Trash days</label>
-   <button id="locateBtn" class="btn small green">◎ My location</button>
-   <span class="note">Long-press / tap map to drop a pin</span></div>
-   <div id="map"></div><div id="legend"></div>
-   <p class="note">Dashed edges (Paducah, Murray) = approximate. Metropolis &amp; Carbondale exact.</p>
-  </div>
-  <button id="fab" class="fab" aria-label="Post a drop">＋ Drop</button>
+  <button id="fab" class="fab" aria-label="Drop a pin">📍＋ Drop Pin</button>
  </section>
 
  <!-- GUIDE -->
  <section id="tab-guide" class="tab" hidden>
-  <h2 class="screen-title">Field Kit</h2><p class="screen-sub">Spot treasure in 10 seconds flat!</p>
-  <div class="guide-hero"><img id="guideHero" alt="Garbie portrait"><div><h3>Official Hunt Checklist</h3><p>Recycle • Reuse • Relove</p></div></div>
-  <div class="card"><h3>🎒 Essential Gear Kit</h3><p class="muted">Straight off the Garbie collector doll box “Doll Includes” panel!</p><div id="gear"></div></div>
-  <div class="card"><h3>💎 High-Value Targets</h3><div id="targets"></div></div>
-  <div class="card"><h3>🧮 Quick Flip Calculator</h3>
-   <label>Sell price ($)<input id="calcPrice" type="number" inputmode="decimal" value="85"></label>
-   <label>Parts / Clean ($)<input id="calcPrep" type="number" inputmode="decimal" value="10"></label>
+  <h2 class="screen-title">Field Kit</h2><p class="screen-sub">Essential gear, spotting clues &amp; flip math</p>
+  <div class="guide-hero"><img id="guideHero" alt="Kealy portrait"><div>
+   <span class="dark-pill">OFFICIAL HUNT CHECKLIST</span>
+   <h3>Spot treasure in 10 seconds flat!</h3><p class="recycle-line">Recycle • Reuse • Relove</p></div></div>
+  <div class="card"><h3 class="card-title"><span class="calc-icon">🧮</span> Quick Flip Calculator</h3>
+   <div class="calc-grid">
+    <label class="float-field"><span>Sell price ($)</span><input id="calcPrice" type="number" inputmode="decimal" value="85"></label>
+    <label class="float-field"><span>Parts / Clean ($)</span><input id="calcPrep" type="number" inputmode="decimal" value="10"></label>
+   </div>
    <div id="calcPlatforms" class="chips"></div>
-   <div class="calc-out"><span>EST. TAKE-HOME</span><b id="calcNet">$75</b><small id="calcDetail"></small></div>
+   <div class="calc-out"><div><span>EST. TAKE-HOME</span><small id="calcDetail"></small></div><b id="calcNet">$75</b></div>
   </div>
+  <div class="card gear-card"><h3 class="card-title green-title"><span class="shield">🛡</span> Essential Gear Kit</h3><div id="gear"></div></div>
+  <h3 class="section-title">High-Value Targets</h3>
+  <div id="targets"></div>
  </section>
 </main>
 
-<div id="composer" class="sheet" hidden role="dialog" aria-label="Post a drop">
+<!-- Honeycomb sheet — dark green, gold border, exactly as Android -->
+<div id="honeySheet" class="sheet" hidden role="dialog" aria-label="Drop sticker here">
+ <div class="honey-card">
+  <div class="sheet-head"><div><h3>Drop Sticker Here</h3><p id="honeyCoords" class="mono lime-text"></p></div>
+  <button id="honeyClose" class="x-btn" aria-label="Close">✕</button></div>
+  <div class="honey-modes">
+   <button id="modeReturn" class="mode-btn active">🔒&nbsp; Return Later</button>
+   <button id="modeFree" class="mode-btn">🌐&nbsp; Free Pickup</button>
+  </div>
+  <p class="honey-hint">Tap any sticker to drop instantly — no title needed</p>
+  <div id="honeycomb" class="honeycomb"></div>
+  <button id="detailedBtn" class="btn detailed wide"><span class="hex-badge">📍</span> Detailed Pin (add title &amp; notes)</button>
+  <button id="trashZoneBtn" class="btn trash-zone wide">📅&nbsp; Set Trash / Bulk Pickup Zone Here</button>
+ </div>
+</div>
+
+<!-- Detailed composer -->
+<div id="composer" class="sheet" hidden role="dialog" aria-label="Detailed pin">
  <div class="sheet-card">
-  <div class="sheet-head"><h3>Drop a pin</h3><button id="composerClose" class="icon-btn">✕</button></div>
-  <p class="muted">Pick a sticker</p><div id="honeycomb" class="honeycomb"></div>
+  <div class="sheet-head"><h3>Detailed Pin</h3><button id="composerClose" class="icon-btn">✕</button></div>
+  <p class="muted" id="composerSticker"></p>
   <form id="postForm">
    <input name="title" required placeholder="What did you find?">
    <select name="category"><option>FURNITURE</option><option>ELECTRONICS</option><option>PLANTS</option><option>BOOKS</option><option>KIDS</option><option>KITCHEN</option><option>CLOTHING</option><option>SPORTS</option><option>TOYS</option><option>DECOR</option><option>GARDEN</option><option selected>OTHER</option></select>
-   <select name="dropType"><option value="FREE_PICKUP">Free pickup</option><option value="CURB_ALERT">Curb alert</option><option value="YARD_SALE">Yard sale</option></select>
+   <select name="dropType"><option value="FREE_PICKUP">Free Pickup</option><option value="RETURN_LATER">Return Later</option><option value="CURB_ALERT">Curb alert</option><option value="YARD_SALE">Yard sale</option></select>
    <select name="visibility"><option value="PUBLIC">Public</option><option value="PRIVATE">Private</option></select>
    <input name="locationHint" placeholder="Town / area">
-   <div class="coords"><input name="latitude" type="number" step="any" placeholder="Latitude"><input name="longitude" type="number" step="any" placeholder="Longitude"><button type="button" id="gpsBtn" class="btn small green">GPS</button></div>
+   <div class="coords"><input name="latitude" type="number" step="any" placeholder="Latitude"><input name="longitude" type="number" step="any" placeholder="Longitude"><button type="button" id="gpsBtn" class="btn small lime">GPS</button></div>
    <textarea name="notes" placeholder="Notes — condition, exact spot, source link"></textarea>
-   <button class="btn primary wide">Post free find</button><p id="postStatus"></p>
+   <button class="btn primary wide">Drop pin</button><p id="postStatus"></p>
   </form>
  </div>
 </div>
 
 <nav class="bottom-nav" aria-label="Garbie tabs">
  <button data-tab="scan" class="active"><span class="nav-icon">📷</span>Scan</button>
- <button data-tab="stash"><span class="nav-icon">🧺</span>Stash</button>
+ <button data-tab="stash"><span class="nav-icon">🗄</span>Stash</button>
  <button data-tab="drops"><span class="nav-icon">📍</span>Drops</button>
  <button data-tab="guide"><span class="nav-icon">🧭</span>Guide</button>
 </nav>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="hero.js"></script><script src="firebase-config.js"></script>
+<script src="hero.js"></script><script src="assets.js"></script><script src="firebase-config.js"></script>
 <script type="module" src="app.js"></script>
 </body></html>
