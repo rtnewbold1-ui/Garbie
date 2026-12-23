@@ -17,3 +17,21 @@ Firebase with anonymous auth, so hourly-watch listings appear automatically.
 Hero image is embedded in hero.js (original Garbie Kealy Edition art).
 PNG icons generated locally at web/icons/*.png were not pushed (binary);
 SVG icon is used until PNGs are added via a normal git checkout.
+
+## Scan AI (v7)
+Android uses Firebase AI Logic (`Firebase.ai`, gemini-4-hydrogen with
+gemini-3.5-flash-lite fallback). Web now uses the same service via
+`firebase/ai` + `GoogleAIBackend` (Gemini Developer API) — available on the
+no-cost Spark plan, no Gemini API key in the page, no Cloud Functions needed.
+Console steps if live scan errors:
+1. Firebase console > AI Services > AI Logic > Get started >
+   Gemini Developer API (billing optional / Spark).
+2. Authentication > enable Google provider (for shared stash) and add the
+   hosting domain (gen-lang-client-0394086119.web.app) to Authorized domains.
+3. If App Check enforcement blocks AI Logic, register the web app with
+   reCAPTCHA Enterprise and set `window.GARBIE_RECAPTCHA_SITE_KEY` before
+   app.js loads (site key is public; never add a Gemini API key).
+Sample pile falls back to a labelled demo appraisal if live AI is unavailable.
+`../functions/` holds an OPTIONAL callable scan proxy — deploying Cloud
+Functions requires Blaze (pay-as-you-go); Spark cannot deploy functions.
+Do not enable billing for it unless Richard decides to.

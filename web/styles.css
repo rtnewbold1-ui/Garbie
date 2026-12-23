@@ -235,3 +235,26 @@ main{padding:22px 20px;max-width:720px;margin:auto}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .popup-trash{margin-top:10px;background:#fff;color:var(--pink);border:2px solid var(--pink);border-radius:999px;padding:8px 14px;font-weight:800;cursor:pointer}
 .popup-trash:active{background:var(--pink);color:#fff}
+
+/* v7 scan/stash/proximity */
+.scan-pins{position:absolute;inset:0}.scan-pin{position:absolute;transform:translate(-50%,-50%);width:38px;height:38px;border-radius:50%;background:var(--pink);color:#fff;border:3px solid var(--gold);font-family:Fredoka,sans-serif;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer;z-index:3}
+.scan-box{position:absolute;border:3px dashed var(--gold);border-radius:14px;pointer-events:none;z-index:2}
+.verdict{display:inline-block;border-radius:999px;padding:8px 18px;font-family:"JetBrains Mono",monospace;letter-spacing:.06em;margin:8px 0}
+.verdict.stop{background:var(--lime-bright);color:var(--green-dark)}.verdict.worth{background:var(--gold);color:#5c4300}.verdict.skip{background:var(--pink-soft);color:var(--pink-deep)}
+.treasure-card{background:#fff;color:var(--on);border-radius:24px;padding:18px;margin:14px 0;text-align:left;box-shadow:var(--shadow)}
+.treasure-card h3{font-size:23px}.treasure-num{display:inline-flex;width:34px;height:34px;border-radius:50%;background:var(--pink);color:#fff;align-items:center;justify-content:center;margin-right:8px}
+.treasure-meta{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.treasure-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.scan-summary{margin-top:16px;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.45);border-radius:24px;padding:18px}
+.account-card{display:flex;gap:16px;align-items:center;justify-content:space-between}.account-card h3{font-size:23px}
+button.history-icon{border:0;background:transparent;cursor:pointer}
+.stash-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.stash-card{cursor:pointer}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.form-grid label{font-size:14px;color:var(--muted)}
+.sell-platform{display:flex;gap:14px;align-items:center;background:#fff;border:1.5px solid var(--outline-soft);border-radius:24px;padding:16px;margin:12px 0}
+.sell-platform>div{flex:1}.sell-draft{white-space:pre-wrap;background:#FFF7FA;border-radius:18px;padding:16px;font-size:15px}
+.alert-settings{display:grid;grid-template-columns:1fr 1fr;gap:14px}.alert-settings p{grid-column:1/-1}
+.history-item{background:#fff;border:1.5px solid var(--outline-soft);border-radius:22px;padding:16px;margin:12px 0}
+.user-zone{display:flex;justify-content:space-between;align-items:center;background:#fff;border:1.5px solid var(--outline-soft);border-radius:22px;padding:14px 18px;margin:10px 0}
+@media(prefers-color-scheme:dark){:root{--bg:#180B13;--surface:#21101A;--on:#FFF0F5;--muted:#D8B7C8;--outline-soft:#5A3248}
+ .card,.stash-card,.find-card,.target,.target-head,.demo-card,.tip-card,.alerts-card,.map-card,.zones-card,.treasure-card,.sell-platform,.history-item,.user-zone,.sheet-card{background:#21101A;color:var(--on)}
+ .chips button,.search-pill,.view-toggle{background:#2E1725;color:var(--on)} input,select,textarea{background:#2E1725;color:var(--on)}
+ .bottom-nav{background:#2E1725}.skip-box,.sell-draft,.longpress-note{background:#2E1725}}

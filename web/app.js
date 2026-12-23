@@ -47,16 +47,111 @@ function showTab(name){
 }
 $$('.bottom-nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 
-/* Scan */
-function showScan(src,label){
- $('#scanImg').src=src;$('#scanStage').hidden=false;
- $('#scanStatus').textContent=label;
+
+/* Scan — Firebase AI Logic (same service Android uses; no API key in page) */
+const FIND_CATEGORIES=['FURNITURE','ELECTRONICS','LIGHTING','TOOLS','DECOR','AUDIO_MEDIA','SPORTS','BOOKS','FASHION','OTHER'];
+const CAT_LABEL={FURNITURE:'Furniture',ELECTRONICS:'Electronics',LIGHTING:'Lighting',TOOLS:'Tools',DECOR:'Decor',AUDIO_MEDIA:'Audio & Media',SPORTS:'Sports',BOOKS:'Books',FASHION:'Fashion',OTHER:'Other'};
+let lastScan=null,scanBusy=false;
+const DEMO_SCAN={pileHeadline:'Brass lamp and guitar gold!',summary:'A classic move-out pile with a brass lamp, acoustic guitar, red toolbox and solid crate. Worth a proper dig before someone else spots it.',verdict:'STOP_NOW',safetyWarnings:['Check the toolbox for sharp tools before reaching in.','Inspect upholstery and cardboard for damp or pests.'],skipItemsNote:'Leave soggy cardboard and broken particleboard behind.',demo:true,treasures:[
+ {name:'Brass table lamp',category:'LIGHTING',estimatedMinUsd:40,estimatedMaxUsd:150,rarity:'RARE',condition:'GOOD',confidencePercent:88,whyValuable:'Solid brass mid-century lamps resell fast.',flipTip:'Test the socket, polish lightly, sell with a warm bulb.',brandClue:'Check base for Stiffel / Laurel stamp.',safetyNote:'Inspect cord for fraying.',boxTop:330,boxLeft:390,boxBottom:680,boxRight:520},
+ {name:'Acoustic guitar',category:'AUDIO_MEDIA',estimatedMinUsd:50,estimatedMaxUsd:180,rarity:'UNCOMMON',condition:'FAIR',confidencePercent:82,whyValuable:'Playable acoustics move locally even with wear.',flipTip:'New strings and a quick fretboard clean.',brandClue:'Read the label inside the sound hole.',safetyNote:'',boxTop:320,boxLeft:500,boxBottom:820,boxRight:660},
+ {name:'Red steel toolbox with tools',category:'TOOLS',estimatedMinUsd:30,estimatedMaxUsd:120,rarity:'UNCOMMON',condition:'GOOD',confidencePercent:80,whyValuable:'Vintage steel boxes plus USA hand tools are steady sellers.',flipTip:'Sort, wipe down, photograph stamps.',brandClue:'Look for Craftsman / Snap-on stamps.',safetyNote:'Sharp edges — gloves on.',boxTop:480,boxLeft:590,boxBottom:820,boxRight:800},
+ {name:'Wooden shipping crate',category:'DECOR',estimatedMinUsd:20,estimatedMaxUsd:60,rarity:'COMMON',condition:'GOOD',confidencePercent:76,whyValuable:'Stenciled crates sell as rustic storage/decor.',flipTip:'Brush clean, keep the stencil visible.',brandClue:'',safetyNote:'Check for protruding nails.',boxTop:430,boxLeft:100,boxBottom:800,boxRight:370}]};
+function verdictLabel(v){return v==='STOP_NOW'?'🛑 Stop Now':v==='SKIP_IT'?'⏭ Skip It':'👀 Worth Checking';}
+function renderScanResult(r){
+ lastScan=r;
+ const totalMin=r.treasures.reduce((a,t)=>a+(+t.estimatedMinUsd||0),0),totalMax=r.treasures.reduce((a,t)=>a+(+t.estimatedMaxUsd||0),0);
+ $('#scanPins').innerHTML=r.treasures.map((t,i)=>{
+  const l=t.boxLeft/10,tp=t.boxTop/10,w=(t.boxRight-t.boxLeft)/10,h=(t.boxBottom-t.boxTop)/10;
+  const cx=Math.min(95,Math.max(5,(t.boxLeft+t.boxRight)/20)),cy=Math.min(95,Math.max(5,(t.boxTop+t.boxBottom)/20));
+  return `<span class="scan-box" style="left:${l}%;top:${tp}%;width:${w}%;height:${h}%"></span><button class="scan-pin" data-scan-pin="${i}" style="left:${cx}%;top:${cy}%" aria-label="${esc(t.name)}">${i+1}</button>`;}).join('');
+ $$('[data-scan-pin]').forEach(b=>b.onclick=()=>document.getElementById('treasure-'+b.dataset.scanPin)?.scrollIntoView({behavior:'smooth',block:'center'}));
+ $('#scanResult').innerHTML=`<div class="scan-summary">
+  <span class="verdict ${r.verdict==='STOP_NOW'?'stop':r.verdict==='SKIP_IT'?'skip':'worth'}">${verdictLabel(r.verdict)}</span>
+  ${r.demo?'<span class="verdict worth">DEMO APPRAISAL</span>':''}
+  <h3>${esc(r.pileHeadline)}</h3><p>${esc(r.summary)}</p>
+  <p><b>Est. total: $${totalMin}–$${totalMax}</b> · ${r.treasures.length} treasure${r.treasures.length===1?'':'s'}</p>
+  ${(r.safetyWarnings||[]).map(w=>`<p>⚠️ ${esc(w)}</p>`).join('')}
+  ${r.skipItemsNote?`<p>🗑 ${esc(r.skipItemsNote)}</p>`:''}
+  ${r.treasures.length?'<button id="saveAllScan" class="btn lime wide">💎 Save all to stash</button>':''}
+ </div>`+r.treasures.map((t,i)=>`<article class="treasure-card" id="treasure-${i}">
+  <h3><span class="treasure-num">${i+1}</span>${esc(t.name)}</h3>
+  <div class="treasure-meta"><span class="pill spotted">$${t.estimatedMinUsd}–$${t.estimatedMaxUsd}</span>
+  <span class="pill rarity">${esc(t.rarity)}</span><span class="pill rarity">${esc(t.condition)}</span>
+  <span class="pill rarity">${esc(CAT_LABEL[t.category]||t.category)}</span><span class="pill rarity">${t.confidencePercent}% sure</span></div>
+  ${t.whyValuable?`<p>✨ ${esc(t.whyValuable)}</p>`:''}
+  ${t.brandClue?`<p>🔎 Maker clue: ${esc(t.brandClue)}</p>`:''}
+  ${t.flipTip?`<p>💸 Flip tip: ${esc(t.flipTip)}</p>`:''}
+  ${t.safetyNote?`<p>⚠️ ${esc(t.safetyNote)}</p>`:''}
+  <div class="treasure-actions"><button class="btn primary small" data-save-treasure="${i}">Save to stash</button>
+  <button class="btn pale small" data-sell-treasure="${i}">Sell it</button></div></article>`).join('');
+ $$('[data-save-treasure]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent=await saveTreasure(r.treasures[+b.dataset.saveTreasure])?'Saved ✓':'Save failed';});
+ $$('[data-sell-treasure]').forEach(b=>b.onclick=()=>openSell(treasureToDraft(r.treasures[+b.dataset.sellTreasure])));
+ const all=$('#saveAllScan');if(all)all.onclick=async()=>{all.disabled=true;let ok=0;for(const t of r.treasures)if(await saveTreasure(t))ok++;all.textContent=`Saved ${ok}/${r.treasures.length} ✓`;};
+}
+async function imageToInlineData(src){
+ const img=new Image();img.crossOrigin='anonymous';
+ await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=src;});
+ const scale=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight));
+ const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale);
+ c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+ return {data:c.toDataURL('image/jpeg',.85).split(',')[1],mimeType:'image/jpeg'};
+}
+async function aiScan(src,isDemo){
+ /* Android: Firebase.ai generativeModel gemini-4-hydrogen, fallback gemini-3.5-flash-lite.
+    Web equivalent is Firebase AI Logic + GoogleAIBackend (Gemini Developer API,
+    no-cost Spark tier). The Gemini key stays server-side in the Firebase project. */
+ await ensureDb(); if(!firebaseApp)throw new Error('Firebase not ready');
+ const {getAI,getGenerativeModel,GoogleAIBackend,Schema}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-ai.js');
+ const item=Schema.object({properties:{
+  name:Schema.string(),category:Schema.enumString({enum:FIND_CATEGORIES}),
+  estimatedMinUsd:Schema.integer(),estimatedMaxUsd:Schema.integer(),
+  rarity:Schema.enumString({enum:['COMMON','UNCOMMON','RARE','GRAIL']}),
+  condition:Schema.enumString({enum:['ROUGH','FAIR','GOOD','EXCELLENT']}),
+  confidencePercent:Schema.integer(),whyValuable:Schema.string(),flipTip:Schema.string(),
+  brandClue:Schema.string(),safetyNote:Schema.string(),
+  boxTop:Schema.integer(),boxLeft:Schema.integer(),boxBottom:Schema.integer(),boxRight:Schema.integer()}});
+ const schema=Schema.object({properties:{
+  pileHeadline:Schema.string(),summary:Schema.string(),
+  verdict:Schema.enumString({enum:['STOP_NOW','WORTH_CHECKING','SKIP_IT']}),
+  safetyWarnings:Schema.array({items:Schema.string()}),skipItemsNote:Schema.string(),
+  treasures:Schema.array({items:item})}});
+ const ai=getAI(firebaseApp,{backend:new GoogleAIBackend()});
+ const systemInstruction='You are Garbie, an expert urban salvage appraiser and vintage reseller. Analyze photos of dumpster dives, alley finds, move-out piles, and curbside castoffs. Spot genuinely worthwhile, resalable, or collectible treasures while ignoring plain cardboard, trash bags, and worthless debris. Be realistic about used resale prices in USD (do not inflate junk). Provide accurate normalized bounding box coordinates [0..1000]: boxTop, boxLeft, boxBottom, boxRight tightly framing each item. Always include concise, practical safety notes when glass, rusty metal, wiring, upholstery, or sharp edges appear. If nothing looks worth taking, return an empty treasures list and verdict SKIP_IT.';
+ const inline=await imageToInlineData(src);
+ const prompt=[{inlineData:inline},{text:'Identify every hidden treasure worth grabbing in this dumpster diving or curbside photo. Return accurate bounding boxes (0 to 1000), realistic resale ranges in USD, maker marks to verify in person, quick-flip tips, and safety notes. Up to 8 treasures, highest value first.'}];
+ let lastErr=null;
+ for(const modelName of ['gemini-4-hydrogen','gemini-3.5-flash-lite']){
+  try{
+   const model=getGenerativeModel(ai,{model:modelName,systemInstruction,
+    generationConfig:{responseMimeType:'application/json',responseSchema:schema,maxOutputTokens:8192}});
+   const result=await model.generateContent(prompt);
+   const parsed=JSON.parse(result.response.text());
+   parsed.treasures=(parsed.treasures||[]).slice(0,8);
+   return parsed;
+  }catch(e){lastErr=e;console.warn('scan model',modelName,e);}
+ }
+ throw lastErr||new Error('AI scan failed');
+}
+async function runScan(src,isDemo){
+ if(scanBusy)return;scanBusy=true;
+ $('#scanImg').src=src;$('#scanStage').hidden=false;$('#scanPins').innerHTML='';$('#scanResult').innerHTML='';
+ $('#scanLine').hidden=false;
+ $('#scanStatus').textContent='🔍 Garbie is appraising this pile…';
+ try{
+  const r=await aiScan(src,isDemo);
+  renderScanResult(r);
+  $('#scanStatus').textContent='✨ Appraisal done — tap a numbered pin!';
+  saveScanSummary(r);
+ }catch(e){
+  console.warn('AI scan unavailable',e);
+  if(isDemo){renderScanResult(DEMO_SCAN);$('#scanStatus').textContent='Demo appraisal shown — live AI needs AI Logic enabled for the web app (see README).';}
+  else{$('#scanStatus').textContent='⚠️ Live AI appraisal unavailable right now ('+(e.message||e)+'). Try the sample pile, or check AI Logic / App Check setup in the README.';toast('⚠️ Scan AI unavailable — see note under the photo.',5000);}
+ }finally{$('#scanLine').hidden=true;scanBusy=false;}
 }
 [$('#scanFile'),$('#scanTake')].forEach(inp=>inp.onchange=e=>{
- const f=e.target.files[0];if(!f)return;
- showScan(URL.createObjectURL(f),'Photo loaded — AI appraisal needs the secure backend (Phase D), so no key ships in this page.');
-});
-const sample=()=>showScan(A.demo,'Demo pile loaded — AI appraisal needs the secure backend (Phase D).');
+ const f=e.target.files[0];if(!f)return;runScan(URL.createObjectURL(f),false);});
+const sample=()=>runScan(A.demo,true);
 $('#sampleBtn').onclick=sample; $('#demoCard').onclick=sample;
 
 /* Guide — exact Android Field Kit */
@@ -97,7 +192,7 @@ function renderCalc(){
 $('#calcPrice').oninput=renderCalc;$('#calcPrep').oninput=renderCalc;renderCalc();
 
 /* State */
-let finds=[],db=null,uid=null,myPos={lat:37.15528,lon:-88.72887,acc:null};
+let finds=[],stashFinds=[],scanHistory=[],db=null,uid=null,firebaseApp=null,auth=null,currentUser=null,stashUnsubs=[],myPos={lat:37.15528,lon:-88.72887,acc:null};
 let dropFilter='All',stashFilter='All',selectedSticker='GEM',honeyMode='RETURN_LATER',honeyLatLng=null;
 
 /* GPS card */
@@ -115,7 +210,7 @@ function locate(moveMap){
 $('#gpsCoords').textContent=`${myPos.lat.toFixed(5)}, ${myPos.lon.toFixed(5)}`;
 locate(false);
 $('#syncBtn').onclick=()=>{locate(true);$('#status').textContent='Synced — live finds update automatically ✨';};
-$('#alertsToggle').onchange=e=>{$('#status').textContent=e.target.checked?'Live Nearby Alerts on — keep Garbie open while hunting.':'Live Nearby Alerts off.';};
+
 
 function distLabel(f){
  if(!f.latitude||!f.longitude)return'';
@@ -213,39 +308,195 @@ function render(){
  bindCards('#finds');renderPins(list);renderStash();
 }
 
-/* Stash */
+
+/* Stash — users/{uid}/finds + scans, same schema as Android StashFind/ScanSummary */
 const STASH_CHIPS=['All','Spotted','Grabbed','Listed','Sold'];
 function renderStashChips(){
  $('#stashChips').innerHTML=STASH_CHIPS.map(c=>`<button class="${c===stashFilter?(c==='All'?'active-lime':'active'):''}" data-stash-chip="${c}">${c}</button>`).join('');
  $$('[data-stash-chip]').forEach(b=>b.onclick=()=>{stashFilter=b.dataset.stashChip;renderStashChips();renderStash();});
 }
 renderStashChips();$('#stashSearch').oninput=renderStash;
-function stashState(f){
- const s=statusOf(f);
- return s==='PICKED_UP'?'Sold':s==='CLAIMED'?'Grabbed':'Spotted';
-}
+const stashStatusLabel=s=>({SPOTTED:'Spotted',GRABBED:'Grabbed',LISTED:'Listed',SOLD:'Sold'}[String(s||'SPOTTED').toUpperCase()]||'Spotted');
 function renderStash(){
- const mine=finds.filter(f=>['CLAIMED','PICKED_UP'].includes(statusOf(f)));
- const stashSum=mine.filter(f=>statusOf(f)==='CLAIMED').reduce((a,f)=>a+(+f.estimatedMaxUsd||0),0);
- const soldSum=mine.filter(f=>statusOf(f)==='PICKED_UP').reduce((a,f)=>a+(+f.estimatedMaxUsd||0),0);
- $('#mStash').textContent='$'+Math.round(stashSum);
- $('#mSold').textContent='$'+Math.round(soldSum);
- $('#mFinds').textContent=mine.length;
+ const mid=f=>((+f.estimatedMinUsd||0)+(+f.estimatedMaxUsd||0))/2;
+ $('#mStash').textContent='$'+Math.round(stashFinds.filter(f=>stashStatusLabel(f.status)!=='Sold').reduce((a,f)=>a+mid(f),0));
+ $('#mSold').textContent='$'+Math.round(stashFinds.filter(f=>stashStatusLabel(f.status)==='Sold').reduce((a,f)=>a+(+f.soldPriceUsd||mid(f)),0));
+ $('#mFinds').textContent=stashFinds.length;
  const q=($('#stashSearch').value||'').toLowerCase();
- let list=finds.filter(f=>(stashFilter==='All'||stashState(f)===stashFilter)&&(!q||JSON.stringify(f).toLowerCase().includes(q)));
- if(stashFilter==='Listed')list=[];
+ const list=stashFinds.filter(f=>(stashFilter==='All'||stashStatusLabel(f.status)===stashFilter)&&(!q||JSON.stringify(f).toLowerCase().includes(q)));
  $('#stashList').innerHTML=list.length?list.map(f=>{
-  const st=stickerFor(f),state=stashState(f);
-  const price=f.estimatedMaxUsd?`$${f.estimatedMinUsd||0}–$${f.estimatedMaxUsd}`:'Free';
-  return `<article class="stash-card"><span class="cat-icon">${st.emoji}</span>
-   <div class="stash-main"><h3>${esc(f.title)}</h3>
-   <p class="stash-sub">${esc(catLabel(f))} • Good</p>
+  const state=stashStatusLabel(f.status);
+  const price=state==='Sold'&&f.soldPriceUsd?'$'+f.soldPriceUsd:(f.estimatedMaxUsd?`$${f.estimatedMinUsd||0}–$${f.estimatedMaxUsd}`:'Free');
+  const icon=stickerFor({category:f.category,title:f.name}).emoji;
+  return `<article class="stash-card" data-stash-card="${esc(f.id)}"><span class="cat-icon">${icon}</span>
+   <div class="stash-main"><h3>${esc(f.name)}</h3>
+   <p class="stash-sub">${esc(CAT_LABEL[f.category]||f.category||'Other')} • ${esc(String(f.condition||'FAIR').charAt(0)+String(f.condition||'FAIR').slice(1).toLowerCase())}</p>
    <div class="pills"><span class="pill ${state==='Sold'?'sold':'spotted'}">${state}</span>
-   <span class="pill rarity">Common</span></div></div>
+   <span class="pill rarity">${esc(f.rarity||'COMMON')}</span></div>
+   <div class="stash-actions">
+    <button class="btn pale small" data-edit-find="${esc(f.id)}">✏️ Edit</button>
+    <button class="btn primary small" data-sell-find="${esc(f.id)}">💸 Sell</button>
+    ${state!=='Listed'&&state!=='Sold'?`<button class="btn pale small" data-mark-find="${esc(f.id)}:LISTED">Mark listed</button>`:''}
+    ${state!=='Sold'?`<button class="btn pale small" data-mark-find="${esc(f.id)}:SOLD">Mark sold</button>`:''}
+   </div></div>
    <div class="stash-price">${price}${state==='Sold'?'<small>SOLD</small>':''}</div></article>`;
- }).join(''):'<div class="card">Nothing here yet — claim a treasure in Drops. 💎</div>';
+ }).join(''):'<div class="card">Nothing here yet — scan a pile or tap ＋ to add a find. 💎</div>';
+ $$('[data-edit-find]').forEach(b=>b.onclick=e=>{e.stopPropagation();openEditor(stashFinds.find(f=>f.id===b.dataset.editFind));});
+ $$('[data-sell-find]').forEach(b=>b.onclick=e=>{e.stopPropagation();openSell(findToDraft(stashFinds.find(f=>f.id===b.dataset.sellFind)));});
+ $$('[data-mark-find]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const[id,st]=b.dataset.markFind.split(':');await markFind(id,st);});
+ $$('[data-stash-card]').forEach(c=>c.onclick=()=>openEditor(stashFinds.find(f=>f.id===c.dataset.stashCard)));
 }
-$('#stashFab').onclick=()=>{showTab('drops');openHoney({lat:myPos.lat,lng:myPos.lon});};
+async function stashCollection(name){
+ const {collection}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+ return collection(db,'users',uid,name);
+}
+async function saveTreasure(t,status='SPOTTED'){
+ if(!await ensureDb()||!uid){toast('⚠️ Sign-in not ready — could not save.');return false;}
+ try{
+  const {addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  await addDoc(await stashCollection('finds'),{userId:uid,name:t.name,category:t.category||'OTHER',
+   estimatedMinUsd:+t.estimatedMinUsd||0,estimatedMaxUsd:+t.estimatedMaxUsd||0,soldPriceUsd:null,
+   rarity:t.rarity||'COMMON',condition:t.condition||'FAIR',status,
+   flipTip:t.flipTip||'',brandClue:t.brandClue||'',safetyNote:t.safetyNote||'',
+   notes:t.whyValuable||'',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+  toast(`💎 ${t.name} saved to stash!`);return true;
+ }catch(e){toast('⚠️ Could not save: '+e.message,5000);return false;}
+}
+async function saveScanSummary(r){
+ if(!db||!uid)return;
+ try{
+  const {addDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  await addDoc(await stashCollection('scans'),{userId:uid,pileHeadline:r.pileHeadline||'',summary:r.summary||'',
+   treasureCount:r.treasures.length,
+   totalMinUsd:r.treasures.reduce((a,t)=>a+(+t.estimatedMinUsd||0),0),
+   totalMaxUsd:r.treasures.reduce((a,t)=>a+(+t.estimatedMaxUsd||0),0),
+   verdict:r.verdict||'WORTH_CHECKING',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+ }catch(e){console.warn('scan summary',e);}
+}
+async function markFind(id,status){
+ if(!await ensureDb())return;
+ let soldPriceUsd=null;
+ if(status==='SOLD'){const v=prompt('Sold for how much? ($)','');if(v===null)return;soldPriceUsd=parseFloat(v)||null;}
+ try{
+  const {doc,updateDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  const patch={status,updatedAt:serverTimestamp()};if(soldPriceUsd!==null)patch.soldPriceUsd=soldPriceUsd;
+  await updateDoc(doc(db,'users',uid,'finds',id),patch);
+  toast(status==='SOLD'?'💸 Marked sold!':'🏷 Marked listed!');
+ }catch(e){toast('⚠️ '+e.message,5000);}
+}
+/* Editor */
+let editingId=null;
+function fillEditorCategories(){
+ const sel=$('#editorForm').elements.namedItem('category');
+ sel.innerHTML=FIND_CATEGORIES.map(c=>`<option value="${c}">${CAT_LABEL[c]}</option>`).join('');
+}
+fillEditorCategories();
+function openEditor(f){
+ editingId=f?.id||null;
+ const form=$('#editorForm');form.reset();
+ $('#editorTitle').textContent=f?'Edit find':'Add a find';
+ $('#editorDelete').hidden=!f;$('#editorStatus').textContent='';
+ if(f)for(const k of ['name','category','status','rarity','condition','estimatedMinUsd','estimatedMaxUsd','soldPriceUsd','brandClue','notes','flipTip','safetyNote']){
+  const el=form.elements.namedItem(k);if(el)el.value=f[k]??'';}
+ $('#editorSheet').hidden=false;
+}
+$('#stashFab').onclick=()=>openEditor(null);
+$('#editorClose').onclick=()=>$('#editorSheet').hidden=true;
+$('#editorSheet').addEventListener('click',e=>{if(e.target.id==='editorSheet')$('#editorSheet').hidden=true;});
+$('#editorForm').onsubmit=async e=>{
+ e.preventDefault();
+ if(!await ensureDb()||!uid){$('#editorStatus').textContent='Sign-in not ready yet.';return;}
+ const fd=new FormData(e.target);
+ const data={userId:uid,name:fd.get('name'),category:fd.get('category'),status:fd.get('status'),
+  rarity:fd.get('rarity'),condition:fd.get('condition'),
+  estimatedMinUsd:parseFloat(fd.get('estimatedMinUsd'))||0,estimatedMaxUsd:parseFloat(fd.get('estimatedMaxUsd'))||0,
+  soldPriceUsd:fd.get('soldPriceUsd')?parseFloat(fd.get('soldPriceUsd')):null,
+  brandClue:fd.get('brandClue')||'',notes:fd.get('notes')||'',flipTip:fd.get('flipTip')||'',safetyNote:fd.get('safetyNote')||''};
+ try{
+  const {addDoc,doc,updateDoc,serverTimestamp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  if(editingId)await updateDoc(doc(db,'users',uid,'finds',editingId),{...data,updatedAt:serverTimestamp()});
+  else await addDoc(await stashCollection('finds'),{...data,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+  $('#editorSheet').hidden=true;toast('💎 Stash saved!');
+ }catch(err){$('#editorStatus').textContent='Could not save: '+err.message;}
+};
+$('#editorDelete').onclick=async()=>{
+ if(!editingId||!confirm('Trash this find?'))return;
+ try{
+  const {doc,deleteDoc}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  await deleteDoc(doc(db,'users',uid,'finds',editingId));
+  $('#editorSheet').hidden=true;toast('🗑 Find trashed.');
+ }catch(e){$('#editorStatus').textContent=e.message;}
+};
+/* Sell sheet — exact Android SellPlatformHelper platforms/URLs/draft format */
+const SELL_PLATFORMS=[
+ {id:'EBAY',name:'eBay',tagline:'Best for vintage, electronics & collectibles',create:'https://www.ebay.com/sl/list',signIn:'https://signin.ebay.com/ws/eBayISAPI.dll?SignIn&ru=https%3A%2F%2Fwww.ebay.com%2Fsl%2Flist',comps:q=>`https://www.ebay.com/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1`},
+ {id:'FACEBOOK_MARKETPLACE',name:'FB Marketplace',tagline:'Best for furniture, bulky items & local cash',create:'https://m.facebook.com/marketplace/create/item',signIn:'https://m.facebook.com/login/?next=https%3A%2F%2Fm.facebook.com%2Fmarketplace%2Fcreate%2Fitem',comps:q=>`https://m.facebook.com/marketplace/search/?query=${q}`},
+ {id:'OFFERUP',name:'OfferUp',tagline:'Fast neighborhood pickup & shipping',create:'https://offerup.com/post/',signIn:'https://offerup.com/login/?next=/post/',comps:q=>`https://offerup.com/search?q=${q}`},
+ {id:'MERCARI',name:'Mercari',tagline:'Quick ship-only resale listings',create:'https://www.mercari.com/sell/',signIn:'https://www.mercari.com/login/?redirect=%2Fsell%2F',comps:q=>`https://www.mercari.com/search/?keyword=${q}`},
+ {id:'POSHMARK',name:'Poshmark',tagline:'Fashion, shoes, decor & home goods',create:'https://poshmark.com/create-listing',signIn:'https://poshmark.com/login?redirect_url=%2Fcreate-listing',comps:q=>`https://poshmark.com/search?query=${q}`},
+];
+function treasureToDraft(t){
+ const mid=Math.max(1,Math.round(((+t.estimatedMinUsd||0)+(+t.estimatedMaxUsd||0))/2));
+ const desc=[`${t.name} (${String(t.condition||'FAIR').charAt(0)+String(t.condition||'FAIR').slice(1).toLowerCase()} condition)`,'',
+  t.whyValuable||'',t.brandClue?`Details: ${t.brandClue}`:'',t.flipTip?`Note: ${t.flipTip}`:'',
+  '',`Category: ${CAT_LABEL[t.category]||t.category}`,'Listed via Garbie.'].filter(x=>x!=='').join('\n');
+ return {title:String(t.name).slice(0,80),price:mid,category:t.category,condition:t.condition,description:desc,findId:null};
+}
+function findToDraft(f){
+ if(!f)return null;
+ const mid=Math.max(1,Math.round(((+f.estimatedMinUsd||0)+(+f.estimatedMaxUsd||0))/2));
+ const cond=String(f.condition||'FAIR').charAt(0)+String(f.condition||'FAIR').slice(1).toLowerCase();
+ const desc=[`${f.name} (${cond} condition)`,'',f.brandClue?`Details: ${f.brandClue}`:'',f.notes||'',
+  f.flipTip?`Note: ${f.flipTip}`:'','',`Category: ${CAT_LABEL[f.category]||f.category}`,
+  'Local pickup / message with questions.'].filter(x=>x!=='').join('\n');
+ return {title:String(f.name).slice(0,80),price:mid,category:f.category,condition:f.condition,description:desc,findId:f.id};
+}
+const draftText=d=>`${d.title}
+Price: $${d.price}
+Condition: ${String(d.condition||'FAIR').charAt(0)+String(d.condition||'FAIR').slice(1).toLowerCase()}
+
+${d.description}`;
+let currentDraft=null;
+function openSell(draft){
+ if(!draft)return;currentDraft=draft;
+ $('#sellBody').innerHTML=`<div class="sell-draft">${esc(draftText(draft))}</div>
+  <div class="treasure-actions"><button class="btn primary small" id="copyDraft">📋 Copy listing</button>
+  <button class="btn pale small" id="shareDraft">Share draft</button>
+  ${draft.findId?'<button class="btn pale small" id="markListed">🏷 Mark listed</button>':''}</div>
+  <p class="muted">Tap a platform — Garbie copies the draft, then opens its sign-in &amp; listing page to paste.</p>`+
+  SELL_PLATFORMS.map(p=>`<div class="sell-platform"><div><h3>${p.name}</h3><p class="muted">${p.tagline}</p></div>
+   <button class="btn pale small" data-comps="${p.id}">Sold comps</button>
+   <button class="btn primary small" data-sell-platform="${p.id}">List →</button></div>`).join('');
+ $('#sellSheet').hidden=false;
+ $('#copyDraft').onclick=async()=>{try{await navigator.clipboard.writeText(draftText(draft));toast('📋 Listing copied — ready to paste!');}catch(e){toast('Copy blocked — long-press the draft text.');}};
+ $('#shareDraft').onclick=async()=>{
+  if(navigator.share)try{await navigator.share({title:draft.title,text:draftText(draft)});return;}catch(e){}
+  $('#copyDraft').click();};
+ const ml=$('#markListed');if(ml)ml.onclick=async()=>{await markFind(draft.findId,'LISTED');$('#sellSheet').hidden=true;};
+ $$('[data-sell-platform]').forEach(b=>b.onclick=async()=>{
+  const p=SELL_PLATFORMS.find(x=>x.id===b.dataset.sellPlatform);
+  try{await navigator.clipboard.writeText(draftText(draft));}catch(e){}
+  toast(`📋 Draft copied! Opening ${p.name}…`);
+  window.open(p.signIn,'_blank','noopener');
+ });
+ $$('[data-comps]').forEach(b=>b.onclick=()=>{
+  const p=SELL_PLATFORMS.find(x=>x.id===b.dataset.comps);
+  window.open(p.comps(encodeURIComponent(draft.title.slice(0,80))),'_blank','noopener');});
+}
+$('#sellClose').onclick=()=>$('#sellSheet').hidden=true;
+$('#sellSheet').addEventListener('click',e=>{if(e.target.id==='sellSheet')$('#sellSheet').hidden=true;});
+/* Scan history */
+$('#historyBtn').onclick=()=>{
+ $('#historyBody').innerHTML=scanHistory.length?scanHistory.map(s=>`<div class="history-item">
+  <span class="verdict ${s.verdict==='STOP_NOW'?'stop':s.verdict==='SKIP_IT'?'skip':'worth'}">${verdictLabel(s.verdict)}</span>
+  <h3>${esc(s.pileHeadline||'Pile scan')}</h3><p>${esc(s.summary||'')}</p>
+  <p class="muted">${s.treasureCount||0} treasures · $${s.totalMinUsd||0}–$${s.totalMaxUsd||0}</p></div>`).join('')
+  :'<div class="card">No scans yet — snap a pile in Scan. 📷</div>';
+ $('#historySheet').hidden=false;
+};
+$('#historyClose').onclick=()=>$('#historySheet').hidden=true;
+$('#historySheet').addEventListener('click',e=>{if(e.target.id==='historySheet')$('#historySheet').hidden=true;});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#editorSheet').hidden=true;$('#sellSheet').hidden=true;$('#historySheet').hidden=true;}});
 
 /* Map + zones (preserved) */
 const map=L.map('map',{zoomControl:false,tapHold:true}).setView([myPos.lat,myPos.lon],15);
@@ -437,27 +688,177 @@ $('#postForm').onsubmit=async e=>{
  }catch(err){$('#postStatus').textContent='Could not post: '+err.message;}
 };
 
-/* Firebase (preserved) */
+
+/* Proximity alerts (web: watchPosition + Notification while open) */
+let alertWatch=null;const alertedAt={};
+$('#alertSticker').innerHTML='<option value="">Any sticker</option>'+STICKERS.map(s=>`<option value="${s.id}">${s.emoji} ${s.label}</option>`).join('');
+function haversineMi(a,b,c,d){const R=3958.8,dLat=(c-a)*Math.PI/180,dLon=(d-b)*Math.PI/180;
+ const x=Math.sin(dLat/2)**2+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(dLon/2)**2;
+ return 2*R*Math.asin(Math.sqrt(x));}
+function checkProximity(){
+ if(!$('#alertsToggle').checked)return;
+ const radius=parseFloat($('#alertRadius').value)||0.5,want=$('#alertSticker').value;
+ finds.filter(f=>f.latitude&&f.longitude&&statusOf(f)==='AVAILABLE')
+  .filter(f=>!want||stickerFor(f).id===want)
+  .forEach(f=>{
+   const mi=haversineMi(myPos.lat,myPos.lon,f.latitude,f.longitude);
+   if(mi<=radius&&Date.now()-(alertedAt[f.id]||0)>30*60*1000){
+    alertedAt[f.id]=Date.now();
+    const msg=`${stickerFor(f).emoji} ${f.title} is ${mi.toFixed(2)} mi away!`;
+    toast('🔔 '+msg,6000);$('#status').textContent='🔔 '+msg;
+    if('Notification' in window&&Notification.permission==='granted'){
+     try{new Notification('Garbie nearby treasure',{body:msg,icon:'icons/icon-192.png'});}catch(e){}
+    }
+   }});
+}
+$('#alertsToggle').onchange=async e=>{
+ $('#alertSettings').hidden=!e.target.checked;
+ if(e.target.checked){
+  if('Notification' in window&&Notification.permission==='default')try{await Notification.requestPermission();}catch(err){}
+  $('#status').textContent='🔔 Live Nearby Alerts on — keep Garbie open while hunting.';
+  if(navigator.geolocation&&alertWatch===null)alertWatch=navigator.geolocation.watchPosition(p=>{
+   myPos={lat:p.coords.latitude,lon:p.coords.longitude,acc:Math.round(p.coords.accuracy)};
+   $('#gpsCoords').textContent=`${myPos.lat.toFixed(5)}, ${myPos.lon.toFixed(5)} ±${myPos.acc}m`;
+   checkProximity();
+  },()=>{},{enableHighAccuracy:true,maximumAge:15000});
+  checkProximity();
+ }else{
+  $('#status').textContent='Live Nearby Alerts off.';
+  if(alertWatch!==null&&navigator.geolocation){navigator.geolocation.clearWatch(alertWatch);alertWatch=null;}
+ }
+};
+$('#alertRadius').onchange=checkProximity;$('#alertSticker').onchange=checkProximity;
+/* Alley overlay via OpenStreetMap Overpass (alleys/service roads + bins) */
+let alleyLayer=L.layerGroup(),alleyTimer=null,alleyKey='';
+async function loadAlleys(){
+ if(!alleysOn||map.getZoom()<14){alleyLayer.removeFrom(map);return;}
+ const b=map.getBounds(),key=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(3)).join(',');
+ if(key===alleyKey){alleyLayer.addTo(map);return;}alleyKey=key;
+ const q=`[out:json][timeout:20];(way["highway"~"service|alley|track"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()});node["amenity"~"waste_basket|recycling"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}););out geom;`;
+ try{
+  const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q)});
+  if(!r.ok)throw new Error('Overpass '+r.status);
+  const data=await r.json();alleyLayer.clearLayers();
+  (data.elements||[]).forEach(el=>{
+   if(el.type==='way'&&el.geometry){
+    const alley=(el.tags?.service==='alley'||el.tags?.highway==='alley');
+    L.polyline(el.geometry.map(p=>[p.lat,p.lon]),{color:alley?'#FF5FA2':'#9BE63B',weight:alley?5:4,opacity:.85}).addTo(alleyLayer);
+   }else if(el.type==='node'){
+    L.circleMarker([el.lat,el.lon],{radius:7,color:'#064E1F',weight:3,fillColor:'#9BE63B',fillOpacity:1})
+     .bindTooltip(el.tags?.amenity==='recycling'?'♻️ Recycling':'🗑 Bin').addTo(alleyLayer);
+   }});
+  if(alleysOn)alleyLayer.addTo(map);
+ }catch(e){console.warn('alley overlay',e);alleyKey='';}
+}
+map.on('moveend zoomend',()=>{clearTimeout(alleyTimer);alleyTimer=setTimeout(loadAlleys,600);});
+const _alleysClick=$('#alleysToggle').onclick;
+$('#alleysToggle').onclick=e=>{_alleysClick(e);if(alleysOn)loadAlleys();else alleyLayer.removeFrom(map);};
+$('#routeBtn').onclick=()=>$('#alleysToggle').click();
+setTimeout(loadAlleys,1200);
+/* User pickup zones list + Firestore sync */
+function renderUserZones(){
+ const zones=JSON.parse(localStorage.getItem('garbie-user-zones')||'[]');
+ $('#userZones').innerHTML=zones.map((z,i)=>`<div class="user-zone"><span>📅 <b>${esc(z.day)}</b> zone · ${Number(z.lat).toFixed(4)}, ${Number(z.lng).toFixed(4)}</span>
+  <button class="act-ghost act-trash" data-del-zone="${i}" aria-label="Delete zone">🗑</button></div>`).join('');
+ $$('[data-del-zone]').forEach(b=>b.onclick=()=>{
+  const zones=JSON.parse(localStorage.getItem('garbie-user-zones')||'[]');
+  zones.splice(+b.dataset.delZone,1);localStorage.setItem('garbie-user-zones',JSON.stringify(zones));
+  userZones.clearLayers();
+  zones.forEach(z=>L.circle([z.lat,z.lng],{radius:250,color:'#E82C7C',fillColor:zoneColors[z.day]||'#FFD6E8',fillOpacity:.4})
+   .bindTooltip(`${z.day} zone`,{permanent:true,className:'zone-label'}).addTo(userZones));
+  renderUserZones();toast('🗑 Zone removed.');
+ });
+}
+renderUserZones();
+const _addUserZone=addUserZone;
+addUserZone=function(latlng){
+ const before=JSON.parse(localStorage.getItem('garbie-user-zones')||'[]').length;
+ _addUserZone(latlng);
+ const zones=JSON.parse(localStorage.getItem('garbie-user-zones')||'[]');
+ renderUserZones();
+ if(zones.length>before&&db&&uid){
+  import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js').then(async({addDoc,collection,serverTimestamp})=>{
+   try{await addDoc(collection(db,'users',uid,'pickupZones'),{userId:uid,...zones[zones.length-1],createdAt:serverTimestamp(),updatedAt:serverTimestamp()});}catch(e){console.warn('zone sync',e);}
+  });
+ }
+};
+
+/* Firebase + Google sign-in (anon browse preserved) */
+
 let firebaseReady=null;
 async function ensureDb(){
- if(db)return true;
+ if(db&&uid)return true;
  if(firebaseReady){let t;try{await Promise.race([firebaseReady,new Promise(r=>t=setTimeout(r,8000))]);}catch(e){}clearTimeout(t);}
- return !!db;
+ return !!(db&&uid);
 }
+function updateAccountUI(){
+ const btn=$('#googleBtn');
+ if(currentUser&&!currentUser.isAnonymous){
+  $('#accountTitle').textContent='Hi, '+(currentUser.displayName||'Garbie hunter')+' 💎';
+  $('#accountNote').textContent='Signed in as '+currentUser.email+' — this stash syncs with the Android app.';
+  $('#accountInitial').textContent=(currentUser.displayName||currentUser.email||'K').charAt(0).toUpperCase();
+  btn.textContent='Sign out';
+ }else{
+  $('#accountTitle').textContent='Guest stash';
+  $('#accountNote').textContent='Sign in with Google to share this stash with the Android app. Browsing stays anonymous until you choose.';
+  $('#accountInitial').textContent='K';btn.textContent='Sign in with Google';
+ }
+}
+async function subscribeStash(){
+ stashUnsubs.forEach(u=>{try{u();}catch(e){}});stashUnsubs=[];
+ if(!db||!uid){stashFinds=[];scanHistory=[];renderStash();return;}
+ const {collection,query,orderBy,onSnapshot}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+ const mk=(name,set)=>onSnapshot(query(collection(db,'users',uid,name),orderBy('createdAt','desc')),
+  snap=>{set(snap.docs.map(d=>({id:d.id,...d.data()})));renderStash();},
+  err=>console.warn(name,err));
+ stashUnsubs.push(mk('finds',v=>stashFinds=v));
+ stashUnsubs.push(mk('scans',v=>scanHistory=v));
+}
+$('#googleBtn').onclick=async()=>{
+ if(!auth){toast('⚠️ Firebase not ready yet.');return;}
+ const {GoogleAuthProvider,signInWithPopup,linkWithPopup,signOut,signInAnonymously}=
+  await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js');
+ try{
+  if(currentUser&&!currentUser.isAnonymous){await signOut(auth);await signInAnonymously(auth);toast('Signed out — back to guest stash.');return;}
+  const provider=new GoogleAuthProvider();
+  try{await linkWithPopup(auth.currentUser,provider);} /* keep guest stash */
+  catch(e){
+   if(/credential-already-in-use|email-already-in-use|provider-already-linked/.test(e.code||''))await signInWithPopup(auth,provider);
+   else throw e;
+  }
+  toast('💎 Signed in — stash syncing with Android!');
+ }catch(e){
+  if(/popup-closed|cancelled/.test(e.code||''))return;
+  toast('⚠️ Google sign-in failed: '+e.message+' (enable Google provider + authorized domain in Firebase console)',7000);
+ }
+};
 async function initFirebase(){
  if(!window.GARBIE_FIREBASE_CONFIG){$('#status').textContent='⚠️ Firebase web config not added yet — map/zones work, live finds need README steps.';render();return;}
  const {initializeApp}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js');
- const {getAuth,signInAnonymously}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js');
+ firebaseApp=initializeApp(window.GARBIE_FIREBASE_CONFIG);
+ /* Optional App Check (reCAPTCHA Enterprise site key) — required by AI Logic
+    enforcement for some projects; set window.GARBIE_RECAPTCHA_SITE_KEY to enable. */
+ if(window.GARBIE_RECAPTCHA_SITE_KEY){
+  try{
+   const {initializeAppCheck,ReCaptchaEnterpriseProvider}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-app-check.js');
+   initializeAppCheck(firebaseApp,{provider:new ReCaptchaEnterpriseProvider(window.GARBIE_RECAPTCHA_SITE_KEY),isTokenAutoRefreshEnabled:true});
+  }catch(e){console.warn('App Check',e);}
+ }
+ const {getAuth,signInAnonymously,onAuthStateChanged}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js');
  const {getFirestore,collection,query,where,orderBy,limit,onSnapshot}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
- const app=initializeApp(window.GARBIE_FIREBASE_CONFIG);
- db=getFirestore(app);
- const cred=await signInAnonymously(getAuth(app));uid=cred.user.uid;
+ db=getFirestore(firebaseApp);auth=getAuth(firebaseApp);
+ await new Promise(resolve=>{
+  let first=true;
+  onAuthStateChanged(auth,async user=>{
+   currentUser=user;uid=user?.uid||null;updateAccountUI();
+   if(user){subscribeStash();if(first){first=false;resolve();}}
+   else if(first){first=false;try{await signInAnonymously(auth);}catch(e){console.warn(e);}resolve();}
+  });
+ });
  const q=query(collection(db,'pickups'),where('visibility','==','PUBLIC'),orderBy('createdAt','desc'),limit(100));
  onSnapshot(q,snap=>{finds=snap.docs.map(d=>({id:d.id,...d.data()}));
-  $('#status').textContent=`${finds.length} free finds · updates automatically ✨`;render();
+  $('#status').textContent=`${finds.length} free finds · updates automatically ✨`;render();checkProximity();
  },err=>{$('#status').textContent='Live finds error: '+err.message;});
 }
-showTab('scan');render();
-firebaseReady=initFirebase();
-firebaseReady.catch(e=>{$('#status').textContent='Firebase error: '+e.message;});
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
+
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=7',{updateViaCache:'none'}).catch(()=>{});
