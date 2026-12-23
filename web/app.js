@@ -91,13 +91,13 @@ function renderScanResult(r){
 }
 async function imageToInlineData(src){
  const img=new Image();img.crossOrigin='anonymous';
- await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=src;});
+ await new Promise((res,rej)=>{const t=setTimeout(()=>rej(new Error('photo load timed out after 15s')),15000);img.onload=()=>{clearTimeout(t);res();};img.onerror=e=>{clearTimeout(t);rej(e);};img.src=src;});
  const scale=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight));
  const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale);
  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
  return {data:c.toDataURL('image/jpeg',.85).split(',')[1],mimeType:'image/jpeg'};
 }
-async function aiScan(src,isDemo){
+async function aiScan(src,isDemo,onProgress=()=>{}){
  /* Firebase AI Logic + GoogleAIBackend (Gemini Developer API, no-cost Spark).
     SDK must be current: firebase-ai.js did not exist in firebasejs 11.0.2, so
     the old import failed before any model call. Models verified Dec 2026 on
@@ -121,19 +121,44 @@ async function aiScan(src,isDemo){
   treasures:Schema.array({items:item})}});
  const ai=getAI(firebaseApp,{backend:new GoogleAIBackend()});
  const systemInstruction='You are Garbie, an expert urban salvage appraiser and vintage reseller. Analyze photos of dumpster dives, alley finds, move-out piles, and curbside castoffs. Spot genuinely worthwhile, resalable, or collectible treasures while ignoring plain cardboard, trash bags, and worthless debris. Be realistic about used resale prices in USD (do not inflate junk). Provide accurate normalized bounding box coordinates [0..1000]: boxTop, boxLeft, boxBottom, boxRight tightly framing each item. Always include concise, practical safety notes when glass, rusty metal, wiring, upholstery, or sharp edges appear. If nothing looks worth taking, return an empty treasures list and verdict SKIP_IT.';
+ onProgress('📷 Preparing photo…');
  const inline=await imageToInlineData(src);
  const prompt=[{inlineData:inline},{text:'Identify every hidden treasure worth grabbing in this dumpster diving or curbside photo. Return accurate bounding boxes (0 to 1000), realistic resale ranges in USD, maker marks to verify in person, quick-flip tips, and safety notes. Up to 8 treasures, highest value first.'}];
  let lastErr=null;
  const scanErrors=[];
- for(const modelName of ['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-4-hydrogen']){
+ const models=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-4-hydrogen'];
+ const perModelMs=45000,totalCapMs=120000,startedAt=Date.now();
+ for(let i=0;i<models.length;i++){
+  const modelName=models[i];
+  const remaining=totalCapMs-(Date.now()-startedAt);
+  if(remaining<=0){scanErrors.push('total scan timeout after '+Math.round(totalCapMs/1000)+'s');break;}
+  const timeoutMs=Math.min(perModelMs,remaining);
+  onProgress('🔍 Appraising with '+modelName+' ('+(i+1)+'/'+models.length+') — up to '+Math.round(timeoutMs/1000)+'s…');
+  const controller=typeof AbortController!=='undefined'?new AbortController():null;
+  let timer=null,progressTimer=null,timedOut=false;
   try{
    const model=getGenerativeModel(ai,{model:modelName,systemInstruction,
-    generationConfig:{responseMimeType:'application/json',responseSchema:schema,maxOutputTokens:8192}});
-   const result=await model.generateContent(prompt);
+    generationConfig:{responseMimeType:'application/json',responseSchema:schema,maxOutputTokens:8192}},{timeout:timeoutMs});
+   const request=model.generateContent(prompt,controller?{timeout:timeoutMs,signal:controller.signal}:{timeout:timeoutMs});
+   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{
+    timedOut=true;
+    try{controller?.abort();}catch(_){}
+    const err=new Error('timed out after '+Math.round(timeoutMs/1000)+'s');err.name='TimeoutError';err.code='scan-timeout';reject(err);
+   },timeoutMs);});
+   progressTimer=setInterval(()=>{
+    const elapsed=Math.round((Date.now()-startedAt)/1000);
+    onProgress('🔍 Still appraising with '+modelName+' ('+(i+1)+'/'+models.length+') — '+elapsed+'s elapsed, giving up at '+Math.round(timeoutMs/1000)+'s for this model…');
+   },10000);
+   const result=await Promise.race([request,timeout]);
    const parsed=JSON.parse(result.response.text());
    parsed.treasures=(parsed.treasures||[]).slice(0,8);
    return parsed;
-  }catch(e){lastErr=e;scanErrors.push(modelName+': '+(e.code?e.code+' ':'')+(e.message||e));console.warn('scan model',modelName,e);}
+  }catch(e){
+   lastErr=e;
+   const detail=timedOut||e.name==='AbortError'||e.code==='scan-timeout'?'timed out after '+Math.round(timeoutMs/1000)+'s':(e.code?e.code+' ':'')+(e.message||e);
+   scanErrors.push(modelName+': '+detail);console.warn('scan model',modelName,e);
+   if(i<models.length-1&&Date.now()-startedAt<totalCapMs)onProgress('⚠️ '+modelName+' '+detail+' — trying next model…');
+  }finally{clearTimeout(timer);clearInterval(progressTimer);}
  }
  const err=new Error(scanErrors.join(' | ')||'AI scan failed');err.code=lastErr?.code;err.scanErrors=scanErrors;throw err;
 }
@@ -143,14 +168,14 @@ async function runScan(src,isDemo){
  $('#scanLine').hidden=false;
  $('#scanStatus').textContent='🔍 Garbie is appraising this pile…';
  try{
-  const r=await aiScan(src,isDemo);
+  const r=await aiScan(src,isDemo,msg=>{$('#scanStatus').textContent=msg;});
   renderScanResult(r);
   $('#scanStatus').textContent='✨ Appraisal done — tap a numbered pin!';
   saveScanSummary(r);
  }catch(e){
   console.warn('AI scan unavailable',e);
   const detail=(e.scanErrors?.length?e.scanErrors.join(' · '):(e.code?e.code+': ':'')+(e.message||e));
-  const hint=/app.?check|403|permission/i.test(detail)?'App Check may still be enforcing — wait 15 min after unenforcing, or register the web app in App Check.':/404|not.?found|model/i.test(detail)?'Model not available to this project — check AI Logic model access in Firebase console.':/429|quota|resource/i.test(detail)?'AI quota/rate limit hit — wait a bit and retry.':'Check AI Logic is enabled for the web app in Firebase console.';
+  const hint=/timed out|timeout|abort/i.test(detail)?'AI took too long and was stopped — check connection and retry; a smaller/clearer photo may help.':/app.?check|403|permission/i.test(detail)?'App Check may still be enforcing — wait 15 min after unenforcing, or register the web app in App Check.':/404|not.?found|model/i.test(detail)?'Model not available to this project — check AI Logic model access in Firebase console.':/429|quota|resource/i.test(detail)?'AI quota/rate limit hit — wait a bit and retry.':'Check AI Logic is enabled for the web app in Firebase console.';
   if(isDemo){renderScanResult(DEMO_SCAN);$('#scanStatus').textContent='Demo appraisal shown — live AI failed: '+detail+' '+hint;}
   else{$('#scanStatus').textContent='⚠️ Live AI appraisal unavailable: '+detail+' '+hint;toast('⚠️ Scan AI unavailable — see note under the photo.',6000);}
  }finally{$('#scanLine').hidden=true;scanBusy=false;}
@@ -878,4 +903,4 @@ firebaseReady=initFirebase().catch(e=>{
  toast('⚠️ Firebase failed to start: '+(e.message||e),7000);
 });
 
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=9',{updateViaCache:'none'}).catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=10',{updateViaCache:'none'}).catch(()=>{});
