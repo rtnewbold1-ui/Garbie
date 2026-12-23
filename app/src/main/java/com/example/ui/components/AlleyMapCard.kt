@@ -260,7 +260,7 @@ private class AlleyAndPinsOverlay(
         val proj = mapView.projection ?: return
 
         // 0a. Trash pickup day zones: Metropolis exact/official, Paducah approximate
-        // (same color code; Paducah labels keep "(approx)")
+        // (same color code; Paducah dashed edges + "(approx)" labels)
         if (showZones && trashZones.isNotEmpty() && mapView.zoomLevelDouble >= 11.0) {
             drawTrashZones(canvas, proj)
         }
@@ -388,7 +388,8 @@ private class AlleyAndPinsOverlay(
                 reusablePath.close()
             }
             // Same color code for every area (Metropolis + Paducah): same day
-            // colors, same fill alpha, solid outline.
+            // colors and fill alpha. Approximate zones keep a dashed outline
+            // at the edges, since their boundaries are interpolated.
             trashZoneFillPaint.color = AndroidColor.argb(
                 100,
                 AndroidColor.red(zone.color),
@@ -402,8 +403,10 @@ private class AlleyAndPinsOverlay(
                 AndroidColor.green(zone.color),
                 AndroidColor.blue(zone.color)
             )
-            trashZoneStrokePaint.pathEffect = null
+            trashZoneStrokePaint.pathEffect =
+                if (zone.exact) null else DashPathEffect(floatArrayOf(10f * density, 7f * density), 0f)
             canvas.drawPath(reusablePath, trashZoneStrokePaint)
+            trashZoneStrokePaint.pathEffect = null
             reusablePath.fillType = Path.FillType.WINDING
         }
         // Day labels (largest polygon per area+day only, set at load time)
