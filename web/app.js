@@ -34,6 +34,8 @@ function stickerFor(f){
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const linkify=s=>esc(s).replace(/(https?:\/\/[^\s]+)/g,'<a class="source-link" href="$1" target="_blank" rel="noopener">$1</a>');
+let toastTimer=null;
+function toast(msg,ms=3200){const t=$('#toast');if(!t){$('#status').textContent=msg;return;}t.textContent=msg;t.hidden=false;requestAnimationFrame(()=>t.classList.add('show'));clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.classList.remove('show');setTimeout(()=>t.hidden=true,250);},ms);}
 
 /* Tabs + FABs */
 function showTab(name){
@@ -154,8 +156,29 @@ function findCard(f,i){
    ${status==='CLAIMED'?`<button class="act-claim" data-act="PICKED_UP" data-id="${esc(f.id)}">💗 Picked up</button><button class="act-claim" data-act="AVAILABLE" data-id="${esc(f.id)}">Release</button>`:''}
    ${status==='PICKED_UP'?`<button class="act-claim" data-act="AVAILABLE" data-id="${esc(f.id)}">Reopen</button>`:''}
    <button class="act-ghost" data-share="${esc(f.id)}" aria-label="Share">⎙</button>
-   <button class="act-ghost act-trash" data-delete="${esc(f.id)}" aria-label="Delete">🗑</button>
+   <button class="act-ghost act-trash" data-delete="${esc(f.id)}" aria-label="Trash this pin" title="Trash this pin">🗑</button>
   </div></article>`;
+}
+async function deletePin(id){
+ const f=finds.find(x=>x.id===id);
+ const label=f?`${stickerFor(f).emoji} ${f.title||'this pin'}`:'this pin';
+ if(!confirm(`Trash ${label}? This removes the sticker/pin for everyone.`))return false;
+ if(!await ensureDb()){toast('⚠️ Firebase not ready yet — pin not trashed. Try again in a moment.');return false;}
+ toast(`🗑 Trashing ${label}…`);
+ try{
+  const {doc,deleteDoc}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
+  await deleteDoc(doc(db,'pickups',id));
+  finds=finds.filter(x=>x.id!==id); /* onSnapshot confirms; remove now so it vanishes instantly */
+  map.closePopup();render();
+  toast(`🗑 ${label} trashed.`);
+  return true;
+ }catch(e){
+  const denied=/permission|insufficient/i.test(e.code+' '+e.message);
+  toast(denied
+   ?'🚫 Could not trash this pin — Firestore rules only let its owner delete it. Pins you drop from this phone can be trashed; Sunny (auto) / other people\'s pins need a rules update.'
+   :'⚠️ Could not trash pin: '+e.message,6000);
+  return false;
+ }
 }
 function bindCards(scope){
  $$(scope+' [data-act]').forEach(b=>b.onclick=()=>updateStatus(b.dataset.id,b.dataset.act));
@@ -165,13 +188,7 @@ function bindCards(scope){
   if(navigator.share)try{await navigator.share({title:'Garbie find',text,url:location.href});return;}catch(e){}
   try{await navigator.clipboard.writeText(text+' '+location.href);b.textContent='✓';}catch(e){alert(text);}
  });
- $$(scope+' [data-delete]').forEach(b=>b.onclick=async()=>{
-  if(!confirm('Delete this pin?'))return;
-  if(!await ensureDb())return;
-  const {doc,deleteDoc}=await import('https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js');
-  try{await deleteDoc(doc(db,'pickups',b.dataset.delete));}
-  catch(e){alert('Could not delete: '+e.message);}
- });
+ $$(scope+' [data-delete]').forEach(b=>b.onclick=()=>deletePin(b.dataset.delete));
 }
 
 /* Drop filter chips */
@@ -277,7 +294,14 @@ function renderPins(list=finds){
  list.filter(f=>f.latitude&&f.longitude).forEach(f=>{
   const st=stickerFor(f);
   const icon=L.divIcon({className:'sticker-pin',html:`<div style="background:${st.color}">${st.emoji}</div>`,iconSize:[44,44],iconAnchor:[22,22]});
-  L.marker([f.latitude,f.longitude],{icon}).bindPopup(`<b>${st.emoji} ${esc(f.title)}</b><br>${esc(f.locationHint||'')}<br>${statusOf(f)}`).addTo(pinLayer);
+  const marker=L.marker([f.latitude,f.longitude],{icon}).bindPopup(
+   `<b>${st.emoji} ${esc(f.title)}</b><br>${esc(f.locationHint||'')}<br>${statusOf(f)}`+
+   `<br><button type="button" class="popup-trash" data-popup-delete="${esc(f.id)}">🗑 Trash this pin</button>`);
+  marker.on('popupopen',e=>{
+   const btn=e.popup.getElement()?.querySelector('[data-popup-delete]');
+   if(btn)btn.onclick=()=>deletePin(btn.dataset.popupDelete);
+  });
+  marker.addTo(pinLayer);
  });
 }
 $('#viewList').onclick=()=>{$('#viewList').classList.add('active');$('#viewMap').classList.remove('active');$('#mapWrap').hidden=true;$('#finds').scrollIntoView({behavior:'smooth'});};
@@ -344,14 +368,17 @@ async function addPickup(data){
 async function instantDrop(stickerId){
  selectedSticker=stickerId;
  const st=stickerById(stickerId);
- if(!await ensureDb()){alert('Firebase not configured yet.');return;}
+ const mode=honeyMode,ll=honeyLatLng||{lat:myPos.lat,lng:myPos.lon};
+ $('#honeySheet').hidden=true; /* close immediately on tap, like Android — never wait on Firestore */
+ toast(`${st.emoji} Dropping ${st.label}…`);
+ if(!await ensureDb()){toast('⚠️ Firebase not ready yet — sticker not dropped. Try again in a moment.',5000);return;}
  try{
-  await addPickup({title:st.label,category:'OTHER',sticker:stickerId,dropType:honeyMode,
-   locationHint:'',notes:honeyMode==='RETURN_LATER'?'Return later pin':'Free pickup pin',
-   latitude:honeyLatLng.lat,longitude:honeyLatLng.lng});
-  $('#honeySheet').hidden=true;
+  await addPickup({title:st.label,category:'OTHER',sticker:stickerId,dropType:mode,
+   locationHint:'',notes:mode==='RETURN_LATER'?'Return later pin':'Free pickup pin',
+   latitude:ll.lat,longitude:ll.lng});
   $('#status').textContent=`${st.emoji} ${st.label} dropped!`;
- }catch(e){alert('Could not drop pin: '+e.message);}
+  toast(`${st.emoji} ${st.label} dropped!`);
+ }catch(e){toast('⚠️ Could not drop pin: '+e.message,6000);}
 }
 const field=(form,name)=>form.elements.namedItem(name);
 function renderComposerStickers(){
