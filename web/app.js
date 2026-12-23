@@ -104,7 +104,7 @@ async function aiScan(src,isDemo){
     firebase.google.com/docs/ai-logic/models: gemini-3.8-flash and
     gemini-3.5-flash-lite are stable general-use; gemini-2.5-flash is
     deprecated/auto-routed and gemini-2.0-flash shut down Jun 2026. */
- await ensureDb(); if(!firebaseApp)throw new Error('Firebase not ready');
+ await ensureDb(); if(!firebaseApp)throw new Error('Firebase not ready'+(firebaseError?': '+(firebaseError.message||firebaseError):''));
  const {getAI,getGenerativeModel,GoogleAIBackend,Schema}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-ai.js');
  const item=Schema.object({properties:{
   name:Schema.string(),category:Schema.enumString({enum:FIND_CATEGORIES}),
@@ -791,10 +791,12 @@ addUserZone=function(latlng){
 
 /* Firebase + Google sign-in (anon browse preserved) */
 
-let firebaseReady=null;
+let firebaseReady=null,firebaseError=null;
 async function ensureDb(){
  if(db&&uid)return true;
- if(firebaseReady){let t;try{await Promise.race([firebaseReady,new Promise(r=>t=setTimeout(r,8000))]);}catch(e){}clearTimeout(t);}
+ if(!firebaseReady)firebaseReady=initFirebase().catch(e=>{firebaseError=e;throw e;});
+ let t;try{await Promise.race([firebaseReady,new Promise(r=>t=setTimeout(r,8000))]);}
+ catch(e){firebaseError=e;console.warn('Firebase init',e);}clearTimeout(t);
  return !!(db&&uid);
 }
 function updateAccountUI(){
@@ -858,7 +860,7 @@ async function initFirebase(){
   onAuthStateChanged(auth,async user=>{
    currentUser=user;uid=user?.uid||null;updateAccountUI();
    if(user){subscribeStash();if(first){first=false;resolve();}}
-   else if(first){first=false;try{await signInAnonymously(auth);}catch(e){console.warn(e);}resolve();}
+   else if(first){first=false;try{await signInAnonymously(auth);}catch(e){firebaseError=e;console.warn('Anonymous sign-in',e);$('#status').textContent='⚠️ Anonymous sign-in failed: '+e.message;}resolve();}
   });
  });
  const q=query(collection(db,'pickups'),where('visibility','==','PUBLIC'),orderBy('createdAt','desc'),limit(100));
@@ -867,4 +869,13 @@ async function initFirebase(){
  },err=>{$('#status').textContent='Live finds error: '+err.message;});
 }
 
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=8',{updateViaCache:'none'}).catch(()=>{});
+/* Startup — actually start Firebase (was defined but never called, so db/uid/
+   firebaseApp stayed null and Scan/Stash/Drops all reported "not ready"). */
+render();updateAccountUI();
+firebaseReady=initFirebase().catch(e=>{
+ firebaseError=e;console.warn('Firebase init failed',e);
+ $('#status').textContent='⚠️ Firebase failed to start: '+(e.message||e);
+ toast('⚠️ Firebase failed to start: '+(e.message||e),7000);
+});
+
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=9',{updateViaCache:'none'}).catch(()=>{});
