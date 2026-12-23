@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-garbie-51354774-01af-4171-8b45-a633f97652ff</string>
+    <string name="recaptcha_site_key" translatable="false">6Lfk704uAAAAAAhiDHIHPaP77UhsmzgZ892iPffm</string>
+</resources>

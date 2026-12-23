@@ -1,0 +1,66 @@
+<resources>
+    <string name="app_name">Garbie</string>
+
+    <!-- Auth / Welcome -->
+    <string name="cd_hero_salvage">Garbie Dumpster Diving Treasure Hunter collector box with headlamp, grabber tool, tote bag, and overflowing green mini dumpster</string>
+    <string name="auth_tagline_kicker">DUMPSTER DIVING • TREASURE HUNTER</string>
+    <string name="auth_headline">One person’s trash is MY treasure!</string>
+    <string name="auth_subtitle">Snap any curb pile or dumpster dive. Garbie pinpoints hidden gems, estimates resale value, and saves your best hauls in style.</string>
+    <string name="auth_feature_spot_title">Pinpoint hidden gems</string>
+    <string name="auth_feature_spot_desc">Tap numbered markers right on your pile photo</string>
+    <string name="auth_feature_value_title">Instant resale ranges</string>
+    <string name="auth_feature_value_desc">Realistic prices, maker clues &amp; quick-flip tips</string>
+    <string name="auth_feature_stash_title">Your cloud-synced haul</string>
+    <string name="auth_feature_stash_desc">Track finds from spotted to grabbed, listed &amp; sold</string>
+    <string name="action_sign_in_google">Sign in with Google</string>
+
+    <!-- Navigation -->
+    <string name="nav_scan">Scan</string>
+    <string name="nav_stash">Stash</string>
+    <string name="nav_drops">Drops</string>
+    <string name="nav_guide">Guide</string>
+
+    <!-- Scan Screen -->
+    <string name="scan_title">Treasure Scan</string>
+    <string name="scan_subtitle">Find treasure where others see trash!</string>
+    <string name="action_take_photo">Take Photo</string>
+    <string name="action_pick_photo">Choose Photo</string>
+    <string name="action_try_sample">Try Sample Curb Pile</string>
+    <string name="action_new_scan">New Scan</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_save_all">Save All</string>
+    <string name="action_save_find">Save to Stash</string>
+    <string name="action_saved">Saved</string>
+    <string name="scan_sample_caption">Demo moving-out pile ready to scan right now</string>
+    <string name="cd_sample_curb">Sample curbside pile with desk lamp, guitar, toolbox, books, and ceramic planter</string>
+    <string name="scan_analyzing_title">Scanning pile for treasures...</string>
+    <string name="scan_analyzing_subtitle">Checking makers, materials, sparkle &amp; safety hazards</string>
+    <string name="scan_empty_treasures">No high-value items stood out here. Try a closer angle with bright light!</string>
+
+    <!-- Stash Screen -->
+    <string name="stash_title">My Haul</string>
+    <string name="stash_subtitle">Your recycle, reuse &amp; relove treasure box</string>
+    <string name="stash_empty_title">Ready to fill your dumpster?</string>
+    <string name="stash_empty_subtitle">Scan a pile on the Scan tab and stash your favorite gems here to track every flip.</string>
+    <string name="cd_empty_stash">Mini green Garbie dumpster overflowing with gold jewelry, watch, and treasures</string>
+    <string name="action_add_manual">Add Find</string>
+    <string name="action_history">History</string>
+    <string name="action_account">Account</string>
+    <string name="action_sign_out">Sign Out</string>
+    <string name="stash_search_hint">Search your finds...</string>
+    <string name="stash_filter_all">All</string>
+
+    <!-- Drops / GPS Screen -->
+    <string name="drops_title">Pin Drops</string>
+    <string name="drops_subtitle">Mark finds to grab later or share free curb pickups</string>
+    <string name="drops_empty_title">No GPS pins nearby yet</string>
+    <string name="drops_empty_subtitle">Drop a private pin to remember a heavy haul, or list extra treasures for community pickup.</string>
+    <string name="action_drop_pin">Drop Pin</string>
+    <string name="action_pin_it">Pin</string>
+    <string name="action_sell">Sell</string>
+
+    <!-- Guide Screen -->
+    <string name="guide_title">Field Kit</string>
+    <string name="guide_subtitle">Essential gear, spotting clues &amp; flip math</string>
+    <string name="cd_guide_banner">Garbie treasure hunting portrait wearing a headlamp</string>
+</resources>

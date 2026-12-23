@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "StashFind": {
+      "title": "StashFind",
+      "description": "A salvage treasure item saved from a dumpster diving or curbside photo scan.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the parent user path."
+        },
+        "name": {
+          "type": "string",
+          "description": "Short display name of the discovered treasure (1-120 chars)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["FURNITURE", "ELECTRONICS", "LIGHTING", "TOOLS", "DECOR", "AUDIO_MEDIA", "SPORTS", "BOOKS", "FASHION", "OTHER"]
+        },
+        "estimatedMinUsd": {
+          "type": "integer",
+          "description": "Conservative resale estimate in USD (0-50000)."
+        },
+        "estimatedMaxUsd": {
+          "type": "integer",
+          "description": "Optimistic resale estimate in USD (0-50000)."
+        },
+        "soldPriceUsd": {
+          "type": "integer",
+          "description": "Optional actual sale price in USD when status is SOLD (0-50000)."
+        },
+        "rarity": {
+          "type": "string",
+          "enum": ["COMMON", "UNCOMMON", "RARE", "GRAIL"]
+        },
+        "condition": {
+          "type": "string",
+          "enum": ["ROUGH", "FAIR", "GOOD", "EXCELLENT"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["SPOTTED", "GRABBED", "LISTED", "SOLD"]
+        },
+        "flipTip": {
+          "type": "string",
+          "description": "Actionable restoration or resale tip (0-500 chars)."
+        },
+        "brandClue": {
+          "type": "string",
+          "description": "Identifying mark, maker, or era clue to check in person (0-200 chars)."
+        },
+        "safetyNote": {
+          "type": "string",
+          "description": "Safety or handling caution for this item (0-300 chars)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "User field notes such as location or buyer contact (0-600 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "name", "category", "estimatedMinUsd", "estimatedMaxUsd", "rarity", "condition", "status", "flipTip", "brandClue", "safetyNote", "notes", "createdAt", "updatedAt"]
+    },
+    "ScanSummary": {
+      "title": "ScanSummary",
+      "description": "Lightweight record of a completed photo scan session without storing image bytes.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the parent user path."
+        },
+        "pileHeadline": {
+          "type": "string",
+          "description": "Short headline summarizing the pile (1-160 chars)."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Overall assessment of the pile (0-600 chars)."
+        },
+        "treasureCount": {
+          "type": "integer",
+          "description": "Number of worthwhile treasures spotted (0-50)."
+        },
+        "totalMinUsd": {
+          "type": "integer",
+          "description": "Combined low estimate of spotted treasures in USD (0-200000)."
+        },
+        "totalMaxUsd": {
+          "type": "integer",
+          "description": "Combined high estimate of spotted treasures in USD (0-200000)."
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["STOP_NOW", "WORTH_CHECKING", "SKIP_IT"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "pileHeadline", "summary", "treasureCount", "totalMinUsd", "totalMaxUsd", "verdict", "createdAt", "updatedAt"]
+    },
+    "PinDrop": {
+      "title": "PinDrop",
+      "description": "GPS pin either saved privately for retrieving items later or shared publicly for community pickup.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner/poster Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short item or pile title (1-120 chars)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["FURNITURE", "ELECTRONICS", "LIGHTING", "TOOLS", "DECOR", "AUDIO_MEDIA", "SPORTS", "BOOKS", "FASHION", "OTHER"]
+        },
+        "dropType": {
+          "type": "string",
+          "enum": ["RETURN_LATER", "FREE_PICKUP"]
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["PRIVATE", "PUBLIC"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["AVAILABLE", "CLAIMED", "PICKED_UP"]
+        },
+        "latitude": {
+          "type": "number",
+          "description": "GPS latitude (-90.0 to 90.0)."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "GPS longitude (-180.0 to 180.0)."
+        },
+        "locationHint": {
+          "type": "string",
+          "description": "Brief landmark cue such as behind bakery alley (0-200 chars)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Item condition, pickup window, or return notes (0-600 chars)."
+        },
+        "estimatedMinUsd": {
+          "type": "integer",
+          "description": "Estimated low value in USD (0-50000)."
+        },
+        "estimatedMaxUsd": {
+          "type": "integer",
+          "description": "Estimated high value in USD (0-50000)."
+        },
+        "posterLabel": {
+          "type": "string",
+          "description": "Non-PII display label for the poster (1-60 chars)."
+        },
+        "claimedByUid": {
+          "type": "string",
+          "description": "Optional UID of the hunter who claimed a public pickup."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "title", "category", "dropType", "visibility", "status", "latitude", "longitude", "locationHint", "notes", "estimatedMinUsd", "estimatedMaxUsd", "posterLabel", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/finds/{findId}": {
+      "schema": { "$ref": "#/entities/StashFind" },
+      "description": "User-isolated saved treasure finds from photo scans."
+    },
+    "/users/{userId}/scans/{scanId}": {
+      "schema": { "$ref": "#/entities/ScanSummary" },
+      "description": "User-isolated history summaries of photo scan sessions."
+    },
+    "/users/{userId}/drops/{dropId}": {
+      "schema": { "$ref": "#/entities/PinDrop" },
+      "description": "Private GPS return-later pins owned strictly by the signed-in user."
+    },
+    "/pickups/{pickupId}": {
+      "schema": { "$ref": "#/entities/PinDrop" },
+      "description": "Public community free-pickup GPS listings (no PII)."
+    }
+  }
+}

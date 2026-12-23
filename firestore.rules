@@ -1,0 +1,257 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidCategory(cat) {
+      return cat in ['FURNITURE', 'ELECTRONICS', 'LIGHTING', 'TOOLS', 'DECOR', 'AUDIO_MEDIA', 'SPORTS', 'BOOKS', 'FASHION', 'OTHER'];
+    }
+
+    function isValidRarity(rarity) {
+      return rarity in ['COMMON', 'UNCOMMON', 'RARE', 'GRAIL'];
+    }
+
+    function isValidCondition(cond) {
+      return cond in ['ROUGH', 'FAIR', 'GOOD', 'EXCELLENT'];
+    }
+
+    function isValidStatus(status) {
+      return status in ['SPOTTED', 'GRABBED', 'LISTED', 'SOLD'];
+    }
+
+    function isValidVerdict(verdict) {
+      return verdict in ['STOP_NOW', 'WORTH_CHECKING', 'SKIP_IT'];
+    }
+
+    function isValidDropType(t) {
+      return t in ['RETURN_LATER', 'FREE_PICKUP'];
+    }
+
+    function isValidPinStatus(s) {
+      return s in ['AVAILABLE', 'CLAIMED', 'PICKED_UP'];
+    }
+
+    function isValidStashFind(data, userId) {
+      return data.keys().hasAll(['userId', 'name', 'category', 'estimatedMinUsd', 'estimatedMaxUsd', 'rarity', 'condition', 'status', 'flipTip', 'brandClue', 'safetyNote', 'notes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'name', 'category', 'estimatedMinUsd', 'estimatedMaxUsd', 'soldPriceUsd', 'rarity', 'condition', 'status', 'flipTip', 'brandClue', 'safetyNote', 'notes', 'createdAt', 'updatedAt']) &&
+        data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.category is string && isValidCategory(data.category) &&
+        data.estimatedMinUsd is int && data.estimatedMinUsd >= 0 && data.estimatedMinUsd <= 50000 &&
+        data.estimatedMaxUsd is int && data.estimatedMaxUsd >= data.estimatedMinUsd && data.estimatedMaxUsd <= 50000 &&
+        (!('soldPriceUsd' in data) || (data.soldPriceUsd is int && data.soldPriceUsd >= 0 && data.soldPriceUsd <= 50000)) &&
+        data.rarity is string && isValidRarity(data.rarity) &&
+        data.condition is string && isValidCondition(data.condition) &&
+        data.status is string && isValidStatus(data.status) &&
+        data.flipTip is string && data.flipTip.size() <= 500 &&
+        data.brandClue is string && data.brandClue.size() <= 200 &&
+        data.safetyNote is string && data.safetyNote.size() <= 300 &&
+        data.notes is string && data.notes.size() <= 600 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidScanSummary(data, userId) {
+      return data.keys().hasAll(['userId', 'pileHeadline', 'summary', 'treasureCount', 'totalMinUsd', 'totalMaxUsd', 'verdict', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'pileHeadline', 'summary', 'treasureCount', 'totalMinUsd', 'totalMaxUsd', 'verdict', 'createdAt', 'updatedAt']) &&
+        data.userId is string && data.userId == userId &&
+        data.pileHeadline is string && data.pileHeadline.size() >= 1 && data.pileHeadline.size() <= 160 &&
+        data.summary is string && data.summary.size() <= 600 &&
+        data.treasureCount is int && data.treasureCount >= 0 && data.treasureCount <= 50 &&
+        data.totalMinUsd is int && data.totalMinUsd >= 0 && data.totalMinUsd <= 200000 &&
+        data.totalMaxUsd is int && data.totalMaxUsd >= data.totalMinUsd && data.totalMaxUsd <= 200000 &&
+        data.verdict is string && isValidVerdict(data.verdict) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSticker(s) {
+      return s in ['GEM', 'FURNITURE', 'LAMP', 'TECH', 'TOOLS', 'HOT_BIN', 'CURB_PILE', 'FASHION', 'BOOKS', 'BIKE', 'NEEDS_TRUCK', 'QUICK_FLIP'];
+    }
+
+    function isValidZoneType(t) {
+      return t in ['TRASH', 'BULK', 'RECYCLING', 'YARD_WASTE'];
+    }
+
+    function isValidPickupFrequency(f) {
+      return f in ['WEEKLY', 'BIWEEKLY', 'MONTHLY_FIRST', 'MONTHLY_SECOND', 'MONTHLY_THIRD', 'MONTHLY_FOURTH', 'MONTHLY_LAST'];
+    }
+
+    function isValidPickupZone(data, userId) {
+      return data.keys().hasAll(['userId', 'name', 'zoneType', 'frequency', 'dayOfWeek', 'timeWindow', 'notes', 'latitude', 'longitude', 'radiusMeters', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'name', 'zoneType', 'frequency', 'dayOfWeek', 'timeWindow', 'notes', 'latitude', 'longitude', 'radiusMeters', 'createdAt', 'updatedAt']) &&
+        data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.zoneType is string && isValidZoneType(data.zoneType) &&
+        data.frequency is string && isValidPickupFrequency(data.frequency) &&
+        data.dayOfWeek is int && data.dayOfWeek >= 1 && data.dayOfWeek <= 7 &&
+        data.timeWindow is string && data.timeWindow.size() <= 60 &&
+        data.notes is string && data.notes.size() <= 400 &&
+        data.latitude is number && data.latitude >= -90.0 && data.latitude <= 90.0 &&
+        data.longitude is number && data.longitude >= -180.0 && data.longitude <= 180.0 &&
+        data.radiusMeters is int && data.radiusMeters >= 50 && data.radiusMeters <= 5000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPinDrop(data, requiredVisibility) {
+      return data.keys().hasAll(['userId', 'title', 'category', 'dropType', 'visibility', 'status', 'latitude', 'longitude', 'locationHint', 'notes', 'estimatedMinUsd', 'estimatedMaxUsd', 'posterLabel', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'title', 'category', 'sticker', 'dropType', 'visibility', 'status', 'latitude', 'longitude', 'locationHint', 'notes', 'estimatedMinUsd', 'estimatedMaxUsd', 'posterLabel', 'claimedByUid', 'createdAt', 'updatedAt']) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.category is string && isValidCategory(data.category) &&
+        (!('sticker' in data) || (data.sticker is string && isValidSticker(data.sticker))) &&
+        data.dropType is string && isValidDropType(data.dropType) &&
+        data.visibility is string && data.visibility == requiredVisibility &&
+        data.status is string && isValidPinStatus(data.status) &&
+        data.latitude is number && data.latitude >= -90.0 && data.latitude <= 90.0 &&
+        data.longitude is number && data.longitude >= -180.0 && data.longitude <= 180.0 &&
+        data.locationHint is string && data.locationHint.size() <= 200 &&
+        data.notes is string && data.notes.size() <= 600 &&
+        data.estimatedMinUsd is int && data.estimatedMinUsd >= 0 && data.estimatedMinUsd <= 50000 &&
+        data.estimatedMaxUsd is int && data.estimatedMaxUsd >= data.estimatedMinUsd && data.estimatedMaxUsd <= 50000 &&
+        data.posterLabel is string && data.posterLabel.size() >= 1 && data.posterLabel.size() <= 60 &&
+        (!('claimedByUid' in data) || (data.claimedByUid is string && data.claimedByUid.size() >= 1 && data.claimedByUid.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- User-Scoped Subcollections ---
+    match /users/{userId}/finds/{findId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(findId);
+      allow create: if isOwner(userId) &&
+        isValidId(findId) &&
+        isValidStashFind(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(findId) &&
+        isValidStashFind(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'estimatedMinUsd', 'estimatedMaxUsd', 'soldPriceUsd', 'condition', 'status', 'notes', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(findId);
+    }
+
+    match /users/{userId}/scans/{scanId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(scanId);
+      allow create: if isOwner(userId) &&
+        isValidId(scanId) &&
+        isValidScanSummary(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(scanId) &&
+        isValidScanSummary(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['pileHeadline', 'summary', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(scanId);
+    }
+
+    // Private return-later GPS pins
+    match /users/{userId}/drops/{dropId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(dropId);
+      allow create: if isOwner(userId) &&
+        isValidId(dropId) &&
+        isValidPinDrop(incoming(), 'PRIVATE') &&
+        incoming().userId == userId;
+      allow update: if isOwner(userId) &&
+        isValidId(dropId) &&
+        isValidPinDrop(incoming(), 'PRIVATE') &&
+        incoming().userId == existing().userId &&
+        incoming().visibility == existing().visibility &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'sticker', 'status', 'latitude', 'longitude', 'locationHint', 'notes', 'estimatedMinUsd', 'estimatedMaxUsd', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(dropId);
+    }
+
+    // User-entered trash & bulk pickup zones and schedules
+    match /users/{userId}/pickupZones/{zoneId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(zoneId);
+      allow create: if isOwner(userId) &&
+        isValidId(zoneId) &&
+        isValidPickupZone(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(zoneId) &&
+        isValidPickupZone(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'zoneType', 'frequency', 'dayOfWeek', 'timeWindow', 'notes', 'latitude', 'longitude', 'radiusMeters', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(zoneId);
+    }
+
+    // Public community free-pickup GPS listings (no PII)
+    match /pickups/{pickupId} {
+      allow list: if isSignedIn() && existing().visibility == 'PUBLIC';
+      allow get: if isSignedIn() && isValidId(pickupId) && existing().visibility == 'PUBLIC';
+      allow create: if isSignedIn() &&
+        isValidId(pickupId) &&
+        isValidPinDrop(incoming(), 'PUBLIC') &&
+        incoming().userId == request.auth.uid &&
+        incoming().dropType == 'FREE_PICKUP' &&
+        incoming().status == 'AVAILABLE' &&
+        !('claimedByUid' in incoming());
+      allow update: if isSignedIn() &&
+        isValidId(pickupId) &&
+        isValidPinDrop(incoming(), 'PUBLIC') &&
+        incoming().userId == existing().userId &&
+        incoming().visibility == existing().visibility &&
+        incoming().dropType == existing().dropType &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action 1: Owner edits details or updates pickup status
+          (existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'sticker', 'status', 'latitude', 'longitude', 'locationHint', 'notes', 'estimatedMinUsd', 'estimatedMaxUsd', 'claimedByUid', 'updatedAt'])) ||
+          // Action 2: Community hunter claims an available pickup
+          (existing().status == 'AVAILABLE' &&
+            incoming().status == 'CLAIMED' &&
+            incoming().claimedByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedByUid', 'updatedAt'])) ||
+          // Action 3: Claimer releases their own claim back to available
+          (existing().status == 'CLAIMED' &&
+            existing().claimedByUid == request.auth.uid &&
+            incoming().status == 'AVAILABLE' &&
+            !('claimedByUid' in incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedByUid', 'updatedAt'])) ||
+          // Action 4: Claimer marks their claimed item as picked up
+          (existing().status == 'CLAIMED' &&
+            existing().claimedByUid == request.auth.uid &&
+            incoming().status == 'PICKED_UP' &&
+            incoming().claimedByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isSignedIn() && isValidId(pickupId) && existing().userId == request.auth.uid;
+    }
+  }
+}

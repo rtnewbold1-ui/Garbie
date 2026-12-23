@@ -1,0 +1,6 @@
+{
+  "name": "Garbie",
+  "description": "Spot hidden treasures, resale value estimates, and quick-flip tips inside dumpster diving and curbside photos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
