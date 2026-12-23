@@ -1,5 +1,5 @@
-const CACHE='garbie-v6-close-trash';
-const SHELL=['.','index.html','styles.css','app.js?v=6','hero.js?v=6','assets.js?v=6','firebase-config.js?v=6','zones.geojson','manifest.webmanifest','icons/icon.svg'];
+const CACHE='garbie-v7-scan-stash';
+const SHELL=['.','index.html','styles.css','app.js?v=7','hero.js?v=7','assets.js?v=7','firebase-config.js?v=7','zones.geojson','manifest.webmanifest','icons/icon.svg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
