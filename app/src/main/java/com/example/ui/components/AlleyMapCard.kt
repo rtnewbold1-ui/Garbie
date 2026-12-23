@@ -50,6 +50,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -85,7 +86,9 @@ import com.example.util.MappedBinSpot
 import com.example.util.TrashZones
 import com.example.util.TrashZonePolygon
 import com.example.util.PickupScheduleHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -171,7 +174,8 @@ private class AlleyAndPinsOverlay(
     var showAlleys: Boolean = true
     var pickupZones: List<PickupZone> = emptyList()
     var trashZones: List<TrashZonePolygon> = emptyList()
-    var showZones: Boolean = true
+    var showTrashZones: Boolean = true
+    var showPickupZones: Boolean = true
     var userLocation: GeoCoords? = null
     var pins: List<PinDrop> = emptyList()
     var selectedPinKey: String? = null
@@ -249,6 +253,10 @@ private class AlleyAndPinsOverlay(
         strokeJoin = Paint.Join.ROUND
     }
 
+    // Hoisted: allocated once, not per polygon per frame.
+    private val pickupZoneDash = DashPathEffect(floatArrayOf(8f * density, 5f * density), 0f)
+    private val trashZoneDash = DashPathEffect(floatArrayOf(10f * density, 7f * density), 0f)
+
     private val trashZoneLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 11f * density
         typeface = Typeface.DEFAULT_BOLD
@@ -261,12 +269,12 @@ private class AlleyAndPinsOverlay(
 
         // 0a. Trash pickup day zones: Metropolis exact/official, Paducah approximate
         // (same color code; Paducah dashed edges + "(approx)" labels)
-        if (showZones && trashZones.isNotEmpty() && mapView.zoomLevelDouble >= 11.0) {
-            drawTrashZones(canvas, proj)
+        if (showTrashZones && trashZones.isNotEmpty() && mapView.zoomLevelDouble >= 11.0) {
+            drawTrashZones(canvas, proj, mapView)
         }
 
         // 0. Shaded Trash / Bulk / Recycling Pickup Zones (under alleys & stickers)
-        if (showZones && pickupZones.isNotEmpty()) {
+        if (showPickupZones && pickupZones.isNotEmpty()) {
             for (zone in pickupZones) {
                 val centerGeo = GeoPoint(zone.latitude, zone.longitude)
                 proj.toPixels(centerGeo, reusablePoint)
@@ -306,7 +314,7 @@ private class AlleyAndPinsOverlay(
                 zoneStrokePaint.pathEffect = null
                 zoneStrokePaint.strokeWidth = 1.4f * density
                 canvas.drawRoundRect(reusableRect, pillH / 2f, pillH / 2f, zoneStrokePaint)
-                zoneStrokePaint.pathEffect = DashPathEffect(floatArrayOf(8f * density, 5f * density), 0f)
+                zoneStrokePaint.pathEffect = pickupZoneDash
                 zoneStrokePaint.strokeWidth = 2.4f * density
                 zoneLabelPaint.color = baseColor
                 val textY = pillY - (zoneLabelPaint.descent() + zoneLabelPaint.ascent()) / 2f
@@ -373,8 +381,15 @@ private class AlleyAndPinsOverlay(
         }
     }
 
-    private fun drawTrashZones(canvas: Canvas, proj: org.osmdroid.views.Projection) {
+    private fun drawTrashZones(canvas: Canvas, proj: org.osmdroid.views.Projection, mapView: MapView) {
+        // Viewport culling: skip zones entirely off-screen (e.g. Paducah
+        // while looking at Metropolis) instead of projecting ~1,600 points.
+        val box = runCatching { mapView.boundingBox }.getOrNull()
+        fun visible(zone: TrashZonePolygon): Boolean =
+            box == null || (zone.maxLat >= box.latSouth && zone.minLat <= box.latNorth &&
+                zone.maxLon >= box.lonWest && zone.minLon <= box.lonEast)
         for (zone in trashZones) {
+            if (!visible(zone)) continue
             reusablePath.reset()
             reusablePath.fillType = Path.FillType.EVEN_ODD
             for (ring in zone.rings) {
@@ -404,14 +419,14 @@ private class AlleyAndPinsOverlay(
                 AndroidColor.blue(zone.color)
             )
             trashZoneStrokePaint.pathEffect =
-                if (zone.exact) null else DashPathEffect(floatArrayOf(10f * density, 7f * density), 0f)
+                if (zone.exact) null else trashZoneDash
             canvas.drawPath(reusablePath, trashZoneStrokePaint)
             trashZoneStrokePaint.pathEffect = null
             reusablePath.fillType = Path.FillType.WINDING
         }
         // Day labels (largest polygon per area+day only, set at load time)
         for (zone in trashZones) {
-            if (!zone.showLabel) continue
+            if (!zone.showLabel || !visible(zone)) continue
             proj.toPixels(zone.labelPoint, reusablePoint)
             val cx = reusablePoint.x.toFloat()
             val cy = reusablePoint.y.toFloat()
@@ -566,7 +581,8 @@ fun AlleyMapCard(
 
     var mapStyle by remember { mutableStateOf(AlleyMapStyle.ALLEY_FOCUS) }
     var showAlleyHighlight by remember { mutableStateOf(true) }
-    var showZonesOverlay by remember { mutableStateOf(true) }
+    var showTrashZonesOverlay by remember { mutableStateOf(true) }
+    var showPickupZonesOverlay by remember { mutableStateOf(true) }
     var alleyData by remember { mutableStateOf<AlleyOverlayData?>(null) }
     var isLoadingAlleys by remember { mutableStateOf(false) }
     var alleyStatusNote by remember { mutableStateOf<String?>(null) }
@@ -574,7 +590,10 @@ fun AlleyMapCard(
     var mapError by remember { mutableStateOf<String?>(null) }
     var honeycombCoords by remember { mutableStateOf<GeoCoords?>(null) }
 
-    val trashZones = remember(context) { TrashZones.load(context) }
+    // Asset IO + JSON parse off the main thread; zones pop in when ready.
+    val trashZones by produceState(initialValue = emptyList<TrashZonePolygon>(), context) {
+        value = withContext(Dispatchers.IO) { TrashZones.load(context) }
+    }
 
     val customOverlay = remember(density) {
         AlleyAndPinsOverlay(
@@ -668,12 +687,13 @@ fun AlleyMapCard(
     }
 
     // Push state into single reusable overlay and invalidate canvas (no Marker/Polyline allocations!)
-    LaunchedEffect(alleyData, showAlleyHighlight, pickupZones, showZonesOverlay, pins, userLocation, selectedPinKey, mapView) {
+    LaunchedEffect(alleyData, showAlleyHighlight, pickupZones, showTrashZonesOverlay, showPickupZonesOverlay, trashZones, pins, userLocation, selectedPinKey, mapView) {
         customOverlay.alleyData = alleyData
         customOverlay.showAlleys = showAlleyHighlight
         customOverlay.pickupZones = pickupZones
         customOverlay.trashZones = trashZones
-        customOverlay.showZones = showZonesOverlay
+        customOverlay.showTrashZones = showTrashZonesOverlay
+        customOverlay.showPickupZones = showPickupZonesOverlay
         customOverlay.pins = pins
         customOverlay.userLocation = userLocation
         customOverlay.selectedPinKey = selectedPinKey
@@ -762,15 +782,29 @@ fun AlleyMapCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        onClick = { showZonesOverlay = !showZonesOverlay },
+                        onClick = { showTrashZonesOverlay = !showTrashZonesOverlay },
                         shape = RoundedCornerShape(999.dp),
-                        color = if (showZonesOverlay) DumpsterGreenDeep else MaterialTheme.colorScheme.surfaceContainer,
+                        color = if (showTrashZonesOverlay) DumpsterGreenDeep else MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.testTag("toggle_trash_zones")
+                    ) {
+                        Text(
+                            text = "Trash days",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (showTrashZonesOverlay) SparkleGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = { showPickupZonesOverlay = !showPickupZonesOverlay },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (showPickupZonesOverlay) DumpsterGreenDeep else MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.testTag("toggle_pickup_zones")
                     ) {
                         Text(
                             text = if (pickupZones.isEmpty()) "Zones" else "Zones (${pickupZones.size})",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (showZonesOverlay) SparkleGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (showPickupZonesOverlay) SparkleGold else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
