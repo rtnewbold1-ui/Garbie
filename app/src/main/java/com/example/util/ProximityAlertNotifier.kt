@@ -9,7 +9,18 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.media.ToneGenerator
+import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.util.Base64
+import java.io.File
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -18,6 +29,9 @@ import com.example.R
 
 object ProximityAlertNotifier {
     const val CHANNEL_ALERTS = "garbie_proximity_alerts"
+    const val CHANNEL_ALERTS_CRUMMING = "garbie_alerts_crumming_v1"
+    const val CHANNEL_ALERTS_CHIME = "garbie_alerts_chime_v1"
+    const val CHANNEL_ALERTS_MUTE = "garbie_alerts_mute_v1"
     const val CHANNEL_TRACKING = "garbie_radar_tracking"
     const val TRACKING_NOTIFICATION_ID = 4201
     const val EXTRA_OPEN_TAB = "com.example.OPEN_TAB"
@@ -49,6 +63,33 @@ object ProximityAlertNotifier {
             enableVibration(true)
         }
 
+        // Per-sound channels: Android locks a channel's sound at creation,
+        // so each picker choice gets its own channel. Crumming plays via
+        // MediaPlayer from the exact bundled clip (see playAlertSound),
+        // so its channel itself is silent to avoid double audio.
+        listOf(
+            Triple(CHANNEL_ALERTS_CRUMMING, "Nearby Treasure Alerts (Crumming)", null as Uri?),
+            Triple(CHANNEL_ALERTS_CHIME, "Nearby Treasure Alerts (Chime)",
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)),
+            Triple(CHANNEL_ALERTS_MUTE, "Nearby Treasure Alerts (Mute)", null as Uri?)
+        ).forEach { (id, name, soundUri) ->
+            manager.createNotificationChannel(
+                NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Live alerts when you near marked pins or free curb pickups"
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 200, 100, 200)
+                    if (soundUri != null) {
+                        setSound(soundUri, AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build())
+                    } else {
+                        setSound(null, null)
+                    }
+                }
+            )
+        }
+
         val trackingChannel = NotificationChannel(
             CHANNEL_TRACKING,
             "Live Proximity Radar",
@@ -60,6 +101,51 @@ object ProximityAlertNotifier {
 
         manager.createNotificationChannel(alertsChannel)
         manager.createNotificationChannel(trackingChannel)
+    }
+
+    /** Exact Richard-chosen clip, bundled base64 in assets (GitHub text push
+     *  cannot carry binary); decoded once to internal storage, byte-identical. */
+    private fun crummingFile(context: Context): File? = runCatching {
+        val out = File(context.filesDir, "alert-crumming.mp3")
+        if (!out.exists() || out.length() == 0L) {
+            val b64 = context.assets.open("alert-crumming.mp3.b64")
+                .bufferedReader().use { it.readText() }
+            out.writeBytes(Base64.decode(b64, Base64.DEFAULT))
+        }
+        out
+    }.getOrNull()
+
+    fun playAlertSound(context: Context, option: AlertSoundOption) {
+        // Vibrate for every choice, mute included.
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION") context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 200, 100, 200), -1))
+        }
+        when (option) {
+            AlertSoundOption.MUTE -> Unit
+            AlertSoundOption.CHIME -> runCatching {
+                ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
+                    .startTone(ToneGenerator.TONE_PROP_BEEP, 350)
+            }
+            AlertSoundOption.CRUMMING -> runCatching {
+                val file = crummingFile(context) ?: return@runCatching
+                MediaPlayer().apply {
+                    setAudioAttributes(AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build())
+                    setDataSource(file.absolutePath)
+                    setOnCompletionListener { it.release() }
+                    setOnErrorListener { mp, _, _ -> mp.release(); true }
+                    prepare()
+                    start()
+                }
+            }
+        }
     }
 
     fun buildTrackingNotification(
@@ -102,8 +188,10 @@ object ProximityAlertNotifier {
 
     @SuppressLint("MissingPermission")
     fun postProximityAlert(context: Context, hit: ProximityHit) {
-        if (!hasNotificationPermission(context)) return
         ensureChannels(context)
+        val soundOption = ProximityPrefs.load(context).alertSound
+        playAlertSound(context, soundOption)
+        if (!hasNotificationPermission(context)) return
 
         val pin = hit.pin
         val sticker = pin.stickerEnum
@@ -129,7 +217,11 @@ object ProximityAlertNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+        val notification = NotificationCompat.Builder(context, when (soundOption) {
+                AlertSoundOption.CRUMMING -> CHANNEL_ALERTS_CRUMMING
+                AlertSoundOption.CHIME -> CHANNEL_ALERTS_CHIME
+                AlertSoundOption.MUTE -> CHANNEL_ALERTS_MUTE
+            })
             .setSmallIcon(R.drawable.ic_stat_radar)
             .setContentTitle(title)
             .setContentText(body)
@@ -138,7 +230,7 @@ object ProximityAlertNotifier {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVibrate(longArrayOf(0, 200, 100, 200))
             .build()
 
         runCatching {

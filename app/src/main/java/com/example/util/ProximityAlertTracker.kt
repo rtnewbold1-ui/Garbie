@@ -18,12 +18,24 @@ enum class AlertRadiusOption(val label: String, val miles: Double) {
     }
 }
 
+enum class AlertSoundOption(val label: String) {
+    CRUMMING("🤓 OMG I'M CRUMMING!"),
+    CHIME("✨ Treasure chime"),
+    MUTE("🔇 Mute (vibrate only)");
+
+    companion object {
+        fun fromRaw(raw: String?): AlertSoundOption =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: CRUMMING
+    }
+}
+
 data class ProximityAlertSettings(
     val enabled: Boolean = false,
     val radiusOption: AlertRadiusOption = AlertRadiusOption.FEET_500,
     val alertPrivateDrops: Boolean = true,
     val alertPublicPickups: Boolean = true,
-    val selectedStickers: Set<MapSticker> = emptySet() // empty = alert for all stickers
+    val selectedStickers: Set<MapSticker> = emptySet(), // empty = alert for all stickers
+    val alertSound: AlertSoundOption = AlertSoundOption.CRUMMING
 )
 
 data class ProximityHit(
@@ -141,6 +153,7 @@ object ProximityPrefs {
     private const val KEY_PRIVATE = "alert_private"
     private const val KEY_PUBLIC = "alert_public"
     private const val KEY_STICKERS = "alert_stickers"
+    private const val KEY_SOUND = "alert_sound"
 
     fun load(context: Context): ProximityAlertSettings {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -153,7 +166,8 @@ object ProximityPrefs {
             radiusOption = AlertRadiusOption.fromRaw(prefs.getString(KEY_RADIUS, null)),
             alertPrivateDrops = prefs.getBoolean(KEY_PRIVATE, true),
             alertPublicPickups = prefs.getBoolean(KEY_PUBLIC, true),
-            selectedStickers = parsedStickers
+            selectedStickers = parsedStickers,
+            alertSound = AlertSoundOption.fromRaw(prefs.getString(KEY_SOUND, null))
         )
     }
 
@@ -165,6 +179,7 @@ object ProximityPrefs {
             .putBoolean(KEY_PRIVATE, settings.alertPrivateDrops)
             .putBoolean(KEY_PUBLIC, settings.alertPublicPickups)
             .putStringSet(KEY_STICKERS, settings.selectedStickers.map { it.name }.toSet())
+            .putString(KEY_SOUND, settings.alertSound.name)
             .apply()
     }
 }

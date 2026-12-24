@@ -69,6 +69,7 @@ import com.example.ui.theme.RecycleLimeSoft
 import com.example.ui.theme.SparkleGold
 import com.example.ui.theme.SparkleGoldSoft
 import com.example.util.AlertRadiusOption
+import com.example.util.AlertSoundOption
 import com.example.util.ProximityAlertSettings
 import com.example.util.ProximityHit
 
@@ -197,6 +198,7 @@ fun ProximityAlertsCard(
     onToggleSticker: (MapSticker?) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onResetCooldowns: () -> Unit,
+    onSelectSound: (AlertSoundOption) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(settings.enabled) }
@@ -343,6 +345,33 @@ fun ProximityAlertsCard(
                                     selectedLabelColor = SparkleGold
                                 ),
                                 modifier = Modifier.testTag("alert_radius_${option.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    // Alert sound picker (default: nerdy crumming, like web)
+                    Text(
+                        text = "Alert Sound",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = DumpsterGreenDeep
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AlertSoundOption.entries.forEach { option ->
+                            FilterChip(
+                                selected = settings.alertSound == option,
+                                onClick = { onSelectSound(option) },
+                                label = { Text(option.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = GarbiePink,
+                                    selectedLabelColor = Color.White
+                                ),
+                                modifier = Modifier.testTag("alert_sound_${option.name.lowercase()}")
                             )
                         }
                     }
