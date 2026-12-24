@@ -722,6 +722,30 @@ $('#postForm').onsubmit=async e=>{
 
 /* Proximity alerts (web: watchPosition + Notification while open) */
 let alertWatch=null;const alertedAt={};
+/* Nearby-find sound: default nerdy-dude "OMG I'M CRUMMING!" (Richard inside joke).
+   Browsers can't set the phone notification tone, so this plays in-app while
+   Garbie is open (when proximity alerts run). Picker: crumming / chime / mute. */
+const alertAudio=new Audio('alert-sound.mp3?v=12');alertAudio.preload='auto';
+try{const savedSound=localStorage.getItem('garbie-alert-sound');if(savedSound)$('#alertSound').value=savedSound;}catch(e){}
+function playAlertSound(){
+ try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
+ const mode=$('#alertSound')?$('#alertSound').value:'crumming';
+ if(mode==='off')return;
+ if(mode==='chime'){
+  try{const ctx=playAlertSound.ctx||(playAlertSound.ctx=new (window.AudioContext||window.webkitAudioContext)());
+   [1318.5,1760,2637].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();
+    o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.25,ctx.currentTime+i*.12);
+    g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+i*.12+.5);
+    o.connect(g).connect(ctx.destination);o.start(ctx.currentTime+i*.12);o.stop(ctx.currentTime+i*.12+.55);});
+  }catch(e){}
+  return;
+ }
+ try{alertAudio.currentTime=0;const p=alertAudio.play();if(p)p.catch(()=>{});}catch(e){}
+}
+if($('#alertSound'))$('#alertSound').onchange=e=>{
+ try{localStorage.setItem('garbie-alert-sound',e.target.value);}catch(err){}
+ playAlertSound(); /* preview + unlocks audio on this user gesture */
+};
 $('#alertSticker').innerHTML='<option value="">Any sticker</option>'+STICKERS.map(s=>`<option value="${s.id}">${s.emoji} ${s.label}</option>`).join('');
 function haversineMi(a,b,c,d){const R=3958.8,dLat=(c-a)*Math.PI/180,dLon=(d-b)*Math.PI/180;
  const x=Math.sin(dLat/2)**2+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(dLon/2)**2;
@@ -737,6 +761,7 @@ function checkProximity(){
     alertedAt[f.id]=Date.now();
     const msg=`${stickerFor(f).emoji} ${f.title} is ${mi.toFixed(2)} mi away!`;
     toast('🔔 '+msg,6000);$('#status').textContent='🔔 '+msg;
+    playAlertSound();
     if('Notification' in window&&Notification.permission==='granted'){
      try{new Notification('Garbie nearby treasure',{body:msg,icon:'icons/icon-192.png'});}catch(e){}
     }
@@ -745,6 +770,7 @@ function checkProximity(){
 $('#alertsToggle').onchange=async e=>{
  $('#alertSettings').hidden=!e.target.checked;
  if(e.target.checked){
+  try{alertAudio.load();}catch(err){} /* prime sound on user gesture */
   if('Notification' in window&&Notification.permission==='default')try{await Notification.requestPermission();}catch(err){}
   $('#status').textContent='🔔 Live Nearby Alerts on — keep Garbie open while hunting.';
   if(navigator.geolocation&&alertWatch===null)alertWatch=navigator.geolocation.watchPosition(p=>{
@@ -912,4 +938,4 @@ firebaseReady=initFirebase().catch(e=>{
  toast('⚠️ Firebase failed to start: '+(e.message||e),7000);
 });
 
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=11',{updateViaCache:'none'}).catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=12',{updateViaCache:'none'}).catch(()=>{});
