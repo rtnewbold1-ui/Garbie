@@ -334,7 +334,8 @@ button.history-icon{border:0;background:transparent;cursor:pointer}
   <div id="alertSettings" class="card alert-settings" hidden>
    <label>Alert radius <select id="alertRadius"><option value="0.25">¼ mile</option><option value="0.5" selected>½ mile</option><option value="1">1 mile</option><option value="2">2 miles</option></select></label>
    <label>Sticker <select id="alertSticker"><option value="">Any sticker</option></select></label>
-   <p class="muted" id="alertNote">Alerts work while Garbie is open. iPhone home-screen apps can't reliably ping in the background, so keep Garbie open while hunting.</p></div>
+   <label>Alert sound <select id="alertSound"><option value="crumming" selected>🤓 OMG I'M CRUMMING!</option><option value="chime">✨ Treasure chime</option><option value="off">🔇 Mute (vibrate only)</option></select></label>
+   <p class="muted" id="alertNote">Alerts work while Garbie is open. Sound plays in-app (pick above to preview); iPhone home-screen apps can't reliably ping in the background, so keep Garbie open while hunting.</p></div>
   <div id="dropChips" class="chips"></div>
   <p id="status" class="sr-status">⏳ Loading live finds…</p>
   <div id="mapWrap">
@@ -459,6 +460,6 @@ button.history-icon{border:0;background:transparent;cursor:pointer}
  <button data-tab="guide"><span class="nav-icon">🧭</span>Guide</button>
 </nav>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="hero.js?v=11"></script><script src="assets.js?v=11"></script><script src="firebase-config.js?v=11"></script>
-<script type="module" src="app.js?v=11"></script>
+<script src="hero.js?v=12"></script><script src="assets.js?v=12"></script><script src="firebase-config.js?v=12"></script>
+<script type="module" src="app.js?v=12"></script>
 </body></html>
