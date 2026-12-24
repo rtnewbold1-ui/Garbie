@@ -34,6 +34,7 @@ function stickerFor(f){
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const linkify=s=>esc(s).replace(/(https?:\/\/[^\s]+)/g,'<a class="source-link" href="$1" target="_blank" rel="noopener">$1</a>');
+const sourceUrl=f=>{const raw=String(f?.sourceUrl||f?.url||f?.notes||'');const m=raw.match(/https?:\/\/[^\s"'<>]+/i);return m?m[0].replace(/[).,;!?]+$/,''):'';};
 let toastTimer=null;
 function toast(msg,ms=3200){const t=$('#toast');if(!t){$('#status').textContent=msg;return;}t.textContent=msg;t.hidden=false;requestAnimationFrame(()=>t.classList.add('show'));clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.classList.remove('show');setTimeout(()=>t.hidden=true,250);},ms);}
 
@@ -263,16 +264,17 @@ function findCard(f,i){
  const st=stickerFor(f),status=statusOf(f);
  const nav=f.latitude&&f.longitude?`https://www.google.com/maps/dir/?api=1&destination=${f.latitude},${f.longitude}`:null;
  const pillCls=status==='AVAILABLE'?'':status==='CLAIMED'?'claimed':'picked';
- return `<article class="find-card">
+ const src=sourceUrl(f);
+ return `<article class="find-card${src?' has-source':''}"${src?` data-source="${esc(src)}" title="Open original listing"`:''}>
   <div class="find-top">
    <div class="sticker-badge" style="background:${st.color}">${st.emoji}<i>${i+1}</i></div>
-   <div class="find-head"><h3>${esc(f.title)}</h3>
+   <div class="find-head"><h3>${src?`<a class="source-title" href="${esc(src)}" target="_blank" rel="noopener">${esc(f.title)} <span aria-hidden="true">↗</span></a>`:esc(f.title)}</h3>
     <p class="find-by">${typeLabel(f)} • by ${esc(f.posterLabel||'Garbie')}</p></div>
    <div class="find-status"><span class="avail-pill ${pillCls}">${status.replace('_',' ')}</span>
     <span class="distance">${distLabel(f)}</span></div>
   </div>
   <div class="find-pills"><span class="find-pill gem">💎 Hidden Gem</span>
-   <span class="find-pill cat">${st.emoji} ${esc(catLabel(f))}</span></div>
+   <span class="find-pill cat">${st.emoji} ${esc(catLabel(f))}</span>${src?`<a class="find-pill view-listing" href="${esc(src)}" target="_blank" rel="noopener">🔗 View listing ↗</a>`:''}</div>
   ${f.locationHint?`<p class="spot">Spot: ${esc(f.locationHint)}</p>`:''}
   ${f.notes?`<p class="notes">${linkify(f.notes)}</p>`:''}
   ${f.latitude?`<p class="coords-line">${Number(f.latitude).toFixed(5)},&nbsp; ${Number(f.longitude).toFixed(5)}</p>`:''}
@@ -315,6 +317,10 @@ function bindCards(scope){
   try{await navigator.clipboard.writeText(text+' '+location.href);b.textContent='✓';}catch(e){alert(text);}
  });
  $$(scope+' [data-delete]').forEach(b=>b.onclick=()=>deletePin(b.dataset.delete));
+ $$(scope+' .find-card[data-source]').forEach(c=>c.onclick=e=>{
+  if(e.target.closest('a,button,.find-actions'))return;
+  window.open(c.dataset.source,'_blank','noopener');
+ });
 }
 
 /* Drop filter chips */
@@ -576,8 +582,11 @@ function renderPins(list=finds){
  list.filter(f=>f.latitude&&f.longitude).forEach(f=>{
   const st=stickerFor(f);
   const icon=L.divIcon({className:'sticker-pin',html:`<div style="background:${st.color}">${st.emoji}</div>`,iconSize:[44,44],iconAnchor:[22,22]});
+  const src=sourceUrl(f);
   const marker=L.marker([f.latitude,f.longitude],{icon}).bindPopup(
-   `<b>${st.emoji} ${esc(f.title)}</b><br>${esc(f.locationHint||'')}<br>${statusOf(f)}`+
+   (src?`<a class="popup-title" href="${esc(src)}" target="_blank" rel="noopener"><b>${st.emoji} ${esc(f.title)} ↗</b></a>`:`<b>${st.emoji} ${esc(f.title)}</b>`)+
+   `<br>${esc(f.locationHint||'')}<br>${statusOf(f)}`+
+   (src?`<br><a class="popup-view" href="${esc(src)}" target="_blank" rel="noopener">🔗 View listing ↗</a>`:'')+
    `<br><button type="button" class="popup-trash" data-popup-delete="${esc(f.id)}">🗑 Trash this pin</button>`);
   marker.on('popupopen',e=>{
    const btn=e.popup.getElement()?.querySelector('[data-popup-delete]');
@@ -725,7 +734,7 @@ let alertWatch=null;const alertedAt={};
 /* Nearby-find sound: default nerdy-dude "OMG I'M CRUMMING!" (Richard inside joke).
    Browsers can't set the phone notification tone, so this plays in-app while
    Garbie is open (when proximity alerts run). Picker: crumming / chime / mute. */
-const alertAudio=new Audio('alert-sound.mp3?v=12');alertAudio.preload='auto';
+const alertAudio=new Audio('alert-sound.mp3?v=13');alertAudio.preload='auto';
 try{const savedSound=localStorage.getItem('garbie-alert-sound');if(savedSound)$('#alertSound').value=savedSound;}catch(e){}
 function playAlertSound(){
  try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(e){}
@@ -938,4 +947,4 @@ firebaseReady=initFirebase().catch(e=>{
  toast('⚠️ Firebase failed to start: '+(e.message||e),7000);
 });
 
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=12',{updateViaCache:'none'}).catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js?v=13',{updateViaCache:'none'}).catch(()=>{});
