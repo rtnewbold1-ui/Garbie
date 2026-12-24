@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -408,7 +411,8 @@ fun DropsScreen(
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     },
-                    onResetCooldowns = { viewModel.resetAlertCooldowns(context) }
+                    onResetCooldowns = { viewModel.resetAlertCooldowns(context) },
+                    onSelectSound = { option -> viewModel.setAlertSound(context, option) }
                 )
             }
 
@@ -441,7 +445,15 @@ fun DropsScreen(
                         pickupZones = pickupZones,
                         userLocation = currentLocation,
                         selectedPinKey = selectedPinKey,
-                        onSelectPin = { key -> selectedPinKey = key },
+                        onSelectPin = { key ->
+                            val tapped = combinedPins.firstOrNull { "${it.visibility}_${it.id}" == key }
+                            val url = tapped?.let { sourceListingUrl(it.notes) }
+                            if (selectedPinKey == key && url != null) {
+                                openListing(context, url)
+                            } else {
+                                selectedPinKey = key
+                            }
+                        },
                         onDropSticker = { sticker, dropType, lat, lng ->
                             viewModel.dropPin(
                                 title = sticker.label,
@@ -549,7 +561,10 @@ fun DropsScreen(
                         currentUserId = viewModel.userId,
                         userLocation = currentLocation,
                         isSelected = selectedPinKey == pinKey,
-                        onSelect = { selectedPinKey = pinKey },
+                        onSelect = {
+                            val url = sourceListingUrl(pin.notes)
+                            if (url != null) openListing(context, url) else selectedPinKey = pinKey
+                        },
                         onNavigate = {
                             openMapsNavigation(context, pin.latitude, pin.longitude, pin.title)
                         },
@@ -969,7 +984,7 @@ private fun PinDropCard(
                     }
                     Column {
                         Text(
-                            text = pin.title,
+                            text = if (sourceListingUrl(pin.notes) != null) "${pin.title} ↗" else pin.title,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -1090,6 +1105,18 @@ private fun PinDropCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                sourceListingUrl(pin.notes)?.let { listingUrl ->
+                    val cardContext = androidx.compose.ui.platform.LocalContext.current
+                    FilledTonalButton(
+                        onClick = { openListing(cardContext, listingUrl) },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = SparkleGoldSoft, contentColor = DumpsterGreenDeep),
+                        modifier = Modifier.height(48.dp).testTag("view_listing_button")
+                    ) {
+                        Text("🔗 View listing ↗")
+                    }
+                }
+
                 Button(
                     onClick = onNavigate,
                     shape = RoundedCornerShape(999.dp),
@@ -1544,5 +1571,16 @@ private fun DropPinComposerSheet(
                 Text(if (dropType == DropType.FREE_PICKUP) "List Pickup" else "Save Pin")
             }
         }
+    }
+}
+
+
+/** Source listing URL embedded in notes by the hourly watch, if any. */
+private fun sourceListingUrl(notes: String): String? =
+    Regex("https?://[^\\s\"'<>]+").find(notes)?.value?.trimEnd('.', ',', ';', ')', '!', '?')
+
+private fun openListing(context: Context, url: String) {
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 }

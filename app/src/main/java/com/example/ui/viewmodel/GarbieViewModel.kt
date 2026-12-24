@@ -26,6 +26,7 @@ import com.example.data.repository.GarbieRepository
 import com.example.service.ProximityRadarService
 import com.example.util.AlertRadiusOption
 import com.example.util.GeoCoords
+import com.example.util.AlertSoundOption
 import com.example.util.ProximityAlertSettings
 import com.example.util.ProximityAlertTracker
 import com.example.util.ProximityHit
@@ -457,6 +458,15 @@ class GarbieViewModel(
         ProximityPrefs.save(context, updated)
         ProximityRadarService.notifySettingsChanged(context)
         _currentLocation.value?.let { evaluateInAppProximity(it) }
+    }
+
+    fun setAlertSound(context: Context, sound: AlertSoundOption) {
+        val updated = _alertSettings.value.copy(alertSound = sound)
+        _alertSettings.value = updated
+        ProximityPrefs.save(context, updated)
+        ProximityRadarService.notifySettingsChanged(context)
+        // Preview the pick (also the mute vibrate) like the web picker.
+        com.example.util.ProximityAlertNotifier.playAlertSound(context, sound)
     }
 
     fun resetAlertCooldowns(context: Context) {
