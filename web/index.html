@@ -278,6 +278,18 @@ button.history-icon{border:0;background:transparent;cursor:pointer}
 .popup-title{color:inherit;text-decoration:none}
 .popup-title:hover{text-decoration:underline}
 .popup-view{display:inline-block;margin-top:10px;background:var(--green-dark);color:#fff;border-radius:999px;padding:8px 14px;font-weight:800;text-decoration:none}
+
+/* v15 scan speed/reliability */
+.scan-progress-wrap{margin-top:14px;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.45);border-radius:999px;height:16px;overflow:hidden}
+.scan-progress-bar{height:100%;width:5%;background:var(--lime-bright);border-radius:999px;transition:width .5s ease}
+.scan-actions{display:flex;gap:10px;align-items:center;margin-top:10px}
+.scan-elapsed{font-weight:700;font-size:14px}
+.pill.scan-verdict-sell{background:#D9F99D;color:#365314}
+.pill.scan-verdict-keep{background:#BFDBFE;color:#1E3A8A}
+.pill.scan-verdict-donate{background:#FDE68A;color:#78350F}
+.pill.scan-verdict-scrap{background:#E5E7EB;color:#374151}
+.pill.scan-verdict-skip{background:#FECACA;color:#7F1D1D}
+.scan-version{font-size:12px;opacity:.85;margin-top:8px}
 </style>
 </head><body>
 <main>
@@ -297,8 +309,11 @@ button.history-icon{border:0;background:transparent;cursor:pointer}
    </div>
    <button id="sampleBtn" class="btn outline-white wide">🔍&nbsp; Try Sample Curb Pile</button>
    <div id="scanStage" class="scan-stage" hidden><img id="scanImg" alt="Your curb pile photo"><div id="scanPins"></div><div class="scan-line" id="scanLine"></div></div>
+   <div id="scanProgressWrap" class="scan-progress-wrap" hidden><div id="scanProgressBar" class="scan-progress-bar"></div></div>
+   <div class="scan-actions"><button id="scanCancel" class="btn pale small" hidden>✕ Cancel scan</button><button id="scanRetry" class="btn lime small" hidden>↻ Retry scan</button><span id="scanElapsed" class="scan-elapsed"></span></div>
    <div id="scanResult"></div>
    <p id="scanStatus" class="scan-note"></p>
+   <p class="scan-version">Scan v15 · fast appraisal — one clear photo works best</p>
   </div>
   <article class="demo-card" id="demoCard">
    <div class="demo-img"><img id="demoImg" alt="Demo curb pile"><span class="demo-pill">DEMO PILE • TAP TO SCAN</span></div>
@@ -469,6 +484,6 @@ button.history-icon{border:0;background:transparent;cursor:pointer}
  <button data-tab="guide"><span class="nav-icon">🧭</span>Guide</button>
 </nav>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="hero.js?v=13"></script><script src="assets.js?v=13"></script><script src="firebase-config.js?v=13"></script>
-<script type="module" src="app.js?v=13"></script>
+<script src="hero.js?v=15"></script><script src="assets.js?v=15"></script><script src="firebase-config.js?v=15"></script>
+<script type="module" src="app.js?v=15"></script>
 </body></html>
