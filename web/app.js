@@ -49,21 +49,44 @@ function showTab(name){
 $$('.bottom-nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 
 
-/* Scan — Firebase AI Logic (same service Android uses; no API key in page) */
+/* Scan — Firebase AI Logic (same service Android uses; no API key in page).
+   v15 speed/reliability rewrite (2026-12-30): Richard reported slow + failing.
+   Reproduced: gemini-3.8-flash 429-overloaded after 50s, gemini-3.5-flash-lite
+   429, gemini-4-hydrogen OK in 50s, while gemini-flash-lite-latest answered
+   the same demo photo in 2.4s. Old chain tried the slowest model first with
+   45s timeouts (up to 120s). Now: fast model first, 20s/model, 55s total,
+   one 429 retry, smaller image (1152px q.78), fewer output tokens. */
 const FIND_CATEGORIES=['FURNITURE','ELECTRONICS','LIGHTING','TOOLS','DECOR','AUDIO_MEDIA','SPORTS','BOOKS','FASHION','OTHER'];
 const CAT_LABEL={FURNITURE:'Furniture',ELECTRONICS:'Electronics',LIGHTING:'Lighting',TOOLS:'Tools',DECOR:'Decor',AUDIO_MEDIA:'Audio & Media',SPORTS:'Sports',BOOKS:'Books',FASHION:'Fashion',OTHER:'Other'};
-let lastScan=null,scanBusy=false;
+const SCAN_VERDICTS={SELL:'💸 Sell it',KEEP:'🏠 Keep it',DONATE:'🎁 Donate',SCRAP:'♻️ Scrap',SKIP:'⏭ Skip'};
+let lastScan=null,scanBusy=false,scanAbort=null,lastScanArgs=null;
 const DEMO_SCAN={pileHeadline:'Brass lamp and guitar gold!',summary:'A classic move-out pile with a brass lamp, acoustic guitar, red toolbox and solid crate. Worth a proper dig before someone else spots it.',verdict:'STOP_NOW',safetyWarnings:['Check the toolbox for sharp tools before reaching in.','Inspect upholstery and cardboard for damp or pests.'],skipItemsNote:'Leave soggy cardboard and broken particleboard behind.',demo:true,treasures:[
- {name:'Brass table lamp',category:'LIGHTING',estimatedMinUsd:40,estimatedMaxUsd:150,rarity:'RARE',condition:'GOOD',confidencePercent:88,whyValuable:'Solid brass mid-century lamps resell fast.',flipTip:'Test the socket, polish lightly, sell with a warm bulb.',brandClue:'Check base for Stiffel / Laurel stamp.',safetyNote:'Inspect cord for fraying.',boxTop:330,boxLeft:390,boxBottom:680,boxRight:520},
- {name:'Acoustic guitar',category:'AUDIO_MEDIA',estimatedMinUsd:50,estimatedMaxUsd:180,rarity:'UNCOMMON',condition:'FAIR',confidencePercent:82,whyValuable:'Playable acoustics move locally even with wear.',flipTip:'New strings and a quick fretboard clean.',brandClue:'Read the label inside the sound hole.',safetyNote:'',boxTop:320,boxLeft:500,boxBottom:820,boxRight:660},
- {name:'Red steel toolbox with tools',category:'TOOLS',estimatedMinUsd:30,estimatedMaxUsd:120,rarity:'UNCOMMON',condition:'GOOD',confidencePercent:80,whyValuable:'Vintage steel boxes plus USA hand tools are steady sellers.',flipTip:'Sort, wipe down, photograph stamps.',brandClue:'Look for Craftsman / Snap-on stamps.',safetyNote:'Sharp edges — gloves on.',boxTop:480,boxLeft:590,boxBottom:820,boxRight:800},
- {name:'Wooden shipping crate',category:'DECOR',estimatedMinUsd:20,estimatedMaxUsd:60,rarity:'COMMON',condition:'GOOD',confidencePercent:76,whyValuable:'Stenciled crates sell as rustic storage/decor.',flipTip:'Brush clean, keep the stencil visible.',brandClue:'',safetyNote:'Check for protruding nails.',boxTop:430,boxLeft:100,boxBottom:800,boxRight:370}]};
+ {name:'Brass table lamp',category:'LIGHTING',verdict:'SELL',quantity:1,effort:'LOW',estimatedMinUsd:40,estimatedMaxUsd:150,rarity:'RARE',condition:'GOOD',confidencePercent:88,whyValuable:'Solid brass mid-century lamps resell fast.',flipTip:'Test the socket, polish lightly, sell with a warm bulb.',brandClue:'Check base for Stiffel / Laurel stamp.',safetyNote:'Inspect cord for fraying.',boxTop:330,boxLeft:390,boxBottom:680,boxRight:520},
+ {name:'Acoustic guitar',category:'AUDIO_MEDIA',verdict:'SELL',quantity:1,effort:'LOW',estimatedMinUsd:50,estimatedMaxUsd:180,rarity:'UNCOMMON',condition:'FAIR',confidencePercent:82,whyValuable:'Playable acoustics move locally even with wear.',flipTip:'New strings and a quick fretboard clean.',brandClue:'Read the label inside the sound hole.',safetyNote:'',boxTop:320,boxLeft:500,boxBottom:820,boxRight:660},
+ {name:'Red steel toolbox with tools',category:'TOOLS',verdict:'SELL',quantity:1,effort:'MEDIUM',estimatedMinUsd:30,estimatedMaxUsd:120,rarity:'UNCOMMON',condition:'GOOD',confidencePercent:80,whyValuable:'Vintage steel boxes plus USA hand tools are steady sellers.',flipTip:'Sort, wipe down, photograph stamps.',brandClue:'Look for Craftsman / Snap-on stamps.',safetyNote:'Sharp edges — gloves on.',boxTop:480,boxLeft:590,boxBottom:820,boxRight:800},
+ {name:'Wooden shipping crate',category:'DECOR',verdict:'KEEP',quantity:1,effort:'LOW',estimatedMinUsd:20,estimatedMaxUsd:60,rarity:'COMMON',condition:'GOOD',confidencePercent:76,whyValuable:'Stenciled crates sell as rustic storage/decor.',flipTip:'Brush clean, keep the stencil visible.',brandClue:'',safetyNote:'Check for protruding nails.',boxTop:430,boxLeft:100,boxBottom:800,boxRight:370}]};
 function verdictLabel(v){return v==='STOP_NOW'?'🛑 Stop Now':v==='SKIP_IT'?'⏭ Skip It':'👀 Worth Checking';}
+const clampN=(v,lo,hi,d)=>{v=+v;return isFinite(v)?Math.min(hi,Math.max(lo,v)):d;};
+function normalizeScan(r){
+ r.treasures=(Array.isArray(r.treasures)?r.treasures:[]).slice(0,6).map(t=>{
+  let top=clampN(t.boxTop,0,1000,400),left=clampN(t.boxLeft,0,1000,400),bottom=clampN(t.boxBottom,0,1000,600),right=clampN(t.boxRight,0,1000,600);
+  if(bottom<top)[top,bottom]=[bottom,top]; if(right<left)[left,right]=[right,left];
+  const lo=Math.max(0,Math.round(+t.estimatedMinUsd||0)),hi=Math.max(lo,Math.round(+t.estimatedMaxUsd||0));
+  return {...t,boxTop:top,boxLeft:left,boxBottom:bottom,boxRight:right,
+   estimatedMinUsd:lo,estimatedMaxUsd:hi,confidencePercent:Math.round(clampN(t.confidencePercent,0,100,50)),
+   quantity:Math.max(1,Math.round(+t.quantity||1)),
+   verdict:SCAN_VERDICTS[t.verdict]?t.verdict:'SELL',effort:['LOW','MEDIUM','HIGH'].includes(t.effort)?t.effort:'LOW',
+   category:FIND_CATEGORIES.includes(t.category)?t.category:'OTHER'};});
+ const seen=new Set();r.treasures=r.treasures.filter(t=>{const k=t.name.toLowerCase().trim();if(seen.has(k))return false;seen.add(k);return true;});
+ r.treasures.sort((a,b)=>(b.estimatedMaxUsd*b.quantity)-(a.estimatedMaxUsd*a.quantity));
+ return r;
+}
 function renderScanResult(r){
- lastScan=r;
- const totalMin=r.treasures.reduce((a,t)=>a+(+t.estimatedMinUsd||0),0),totalMax=r.treasures.reduce((a,t)=>a+(+t.estimatedMaxUsd||0),0);
+ r=normalizeScan(r);lastScan=r;
+ const worth=r.treasures.filter(t=>t.verdict!=='SKIP'&&t.verdict!=='SCRAP');
+ const totalMin=worth.reduce((a,t)=>a+t.estimatedMinUsd*t.quantity,0),totalMax=worth.reduce((a,t)=>a+t.estimatedMaxUsd*t.quantity,0);
  $('#scanPins').innerHTML=r.treasures.map((t,i)=>{
-  const l=t.boxLeft/10,tp=t.boxTop/10,w=(t.boxRight-t.boxLeft)/10,h=(t.boxBottom-t.boxTop)/10;
+  const l=t.boxLeft/10,tp=t.boxTop/10,w=Math.max(4,(t.boxRight-t.boxLeft)/10),h=Math.max(4,(t.boxBottom-t.boxTop)/10);
   const cx=Math.min(95,Math.max(5,(t.boxLeft+t.boxRight)/20)),cy=Math.min(95,Math.max(5,(t.boxTop+t.boxBottom)/20));
   return `<span class="scan-box" style="left:${l}%;top:${tp}%;width:${w}%;height:${h}%"></span><button class="scan-pin" data-scan-pin="${i}" style="left:${cx}%;top:${cy}%" aria-label="${esc(t.name)}">${i+1}</button>`;}).join('');
  $$('[data-scan-pin]').forEach(b=>b.onclick=()=>document.getElementById('treasure-'+b.dataset.scanPin)?.scrollIntoView({behavior:'smooth',block:'center'}));
@@ -71,44 +94,66 @@ function renderScanResult(r){
   <span class="verdict ${r.verdict==='STOP_NOW'?'stop':r.verdict==='SKIP_IT'?'skip':'worth'}">${verdictLabel(r.verdict)}</span>
   ${r.demo?'<span class="verdict worth">DEMO APPRAISAL</span>':''}
   <h3>${esc(r.pileHeadline)}</h3><p>${esc(r.summary)}</p>
-  <p><b>Est. total: $${totalMin}–$${totalMax}</b> · ${r.treasures.length} treasure${r.treasures.length===1?'':'s'}</p>
+  <p><b>Grab-worthy total: $${totalMin}–$${totalMax}</b> · ${r.treasures.length} item${r.treasures.length===1?'':'s'} spotted${r.treasures[0]?` · grab first: <b>${esc(r.treasures[0].name)}</b>`:''}</p>
   ${(r.safetyWarnings||[]).map(w=>`<p>⚠️ ${esc(w)}</p>`).join('')}
   ${r.skipItemsNote?`<p>🗑 ${esc(r.skipItemsNote)}</p>`:''}
-  ${r.treasures.length?'<button id="saveAllScan" class="btn lime wide">💎 Save all to stash</button>':''}
+  ${worth.length?'<button id="saveAllScan" class="btn lime wide">💎 Save grab-worthy to stash</button>':''}
  </div>`+r.treasures.map((t,i)=>`<article class="treasure-card" id="treasure-${i}">
-  <h3><span class="treasure-num">${i+1}</span>${esc(t.name)}</h3>
-  <div class="treasure-meta"><span class="pill spotted">$${t.estimatedMinUsd}–$${t.estimatedMaxUsd}</span>
+  <h3><span class="treasure-num">${i+1}</span>${esc(t.name)}${t.quantity>1?` ×${t.quantity}`:''}</h3>
+  <div class="treasure-meta"><span class="pill spotted">$${t.estimatedMinUsd}–$${t.estimatedMaxUsd}${t.quantity>1?' each':''}</span>
+  <span class="pill scan-verdict-${t.verdict.toLowerCase()}">${SCAN_VERDICTS[t.verdict]}</span>
   <span class="pill rarity">${esc(t.rarity)}</span><span class="pill rarity">${esc(t.condition)}</span>
-  <span class="pill rarity">${esc(CAT_LABEL[t.category]||t.category)}</span><span class="pill rarity">${t.confidencePercent}% sure</span></div>
+  <span class="pill rarity">${esc(CAT_LABEL[t.category]||t.category)}</span><span class="pill rarity">${t.confidencePercent}% sure</span>
+  <span class="pill rarity">${t.effort.toLowerCase()} effort</span></div>
   ${t.whyValuable?`<p>✨ ${esc(t.whyValuable)}</p>`:''}
   ${t.brandClue?`<p>🔎 Maker clue: ${esc(t.brandClue)}</p>`:''}
   ${t.flipTip?`<p>💸 Flip tip: ${esc(t.flipTip)}</p>`:''}
   ${t.safetyNote?`<p>⚠️ ${esc(t.safetyNote)}</p>`:''}
   <div class="treasure-actions"><button class="btn primary small" data-save-treasure="${i}">Save to stash</button>
-  <button class="btn pale small" data-sell-treasure="${i}">Sell it</button></div></article>`).join('');
- $$('[data-save-treasure]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent=await saveTreasure(r.treasures[+b.dataset.saveTreasure])?'Saved ✓':'Save failed';});
+  <button class="btn pale small" data-sell-treasure="${i}">Sell it</button>
+  <button class="btn pale small" data-drop-treasure="${i}">📍 Drop pin here</button></div></article>`).join('');
+ $$('[data-save-treasure]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent=await saveTreasure(r.treasures[+b.dataset.saveTreasure])?'Saved ✓':'Save failed — tap again';b.disabled=false;});
  $$('[data-sell-treasure]').forEach(b=>b.onclick=()=>openSell(treasureToDraft(r.treasures[+b.dataset.sellTreasure])));
- const all=$('#saveAllScan');if(all)all.onclick=async()=>{all.disabled=true;let ok=0;for(const t of r.treasures)if(await saveTreasure(t))ok++;all.textContent=`Saved ${ok}/${r.treasures.length} ✓`;};
+ $$('[data-drop-treasure]').forEach(b=>b.onclick=async()=>{const t=r.treasures[+b.dataset.dropTreasure];
+  if(!confirm(`Drop a public pin for "${t.name}" at your current location?`))return;
+  b.disabled=true;
+  try{if(!await ensureDb())throw new Error('Firebase not ready');
+   await addPickup({title:t.name,category:t.category,dropType:'FREE_PICKUP',locationHint:'',
+    notes:`Spotted by Garbie scan — est. $${t.estimatedMinUsd}–$${t.estimatedMaxUsd}. ${t.whyValuable||''}`.trim(),
+    estimatedMinUsd:t.estimatedMinUsd,estimatedMaxUsd:t.estimatedMaxUsd,latitude:myPos.lat,longitude:myPos.lon});
+   b.textContent='Pin dropped ✓';toast('📍 Pin dropped on Drops!');
+  }catch(e){b.textContent='Drop failed — tap again';b.disabled=false;toast('⚠️ '+e.message,5000);}});
+ const all=$('#saveAllScan');if(all)all.onclick=async()=>{all.disabled=true;let ok=0;for(const t of worth)if(await saveTreasure(t))ok++;all.textContent=`Saved ${ok}/${worth.length} ✓`;};
 }
 async function imageToInlineData(src){
- const img=new Image();img.crossOrigin='anonymous';
- await new Promise((res,rej)=>{const t=setTimeout(()=>rej(new Error('photo load timed out after 15s')),15000);img.onload=()=>{clearTimeout(t);res();};img.onerror=e=>{clearTimeout(t);rej(e);};img.src=src;});
- const scale=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight));
- const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale);
- c.getContext('2d').drawImage(img,0,0,c.width,c.height);
- return {data:c.toDataURL('image/jpeg',.85).split(',')[1],mimeType:'image/jpeg'};
+ /* Orientation-aware (EXIF) decode, 1152px/q.78: ~4x smaller upload than a
+    phone original, still enough detail for maker marks. */
+ let bmp=null;
+ try{const blob=await(await fetch(src)).blob();
+  if(typeof createImageBitmap!=='undefined')bmp=await createImageBitmap(blob,{imageOrientation:'from-image'});
+ }catch(e){}
+ if(!bmp){const img=new Image();img.crossOrigin='anonymous';
+  await new Promise((res,rej)=>{const t=setTimeout(()=>rej(new Error('photo load timed out after 10s')),10000);
+   img.onload=()=>{clearTimeout(t);res();};img.onerror=e=>{clearTimeout(t);rej(new Error('could not read that photo (HEIC?) — try a JPG/PNG'));};img.src=src;});
+  bmp=img;}
+ const w=bmp.naturalWidth||bmp.width,h=bmp.naturalHeight||bmp.height;
+ const scale=Math.min(1,1152/Math.max(w,h));
+ const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));
+ const ctx=c.getContext('2d');ctx.drawImage(bmp,0,0,c.width,c.height);
+ let dark=false;
+ try{const d=ctx.getImageData(0,0,c.width,c.height).data;let sum=0,n=0;
+  for(let i=0;i<d.length;i+=400){sum+=(d[i]+d[i+1]+d[i+2])/3;n++;}
+  dark=n&&sum/n<45;}catch(e){}
+ return {inline:{data:c.toDataURL('image/jpeg',.78).split(',')[1],mimeType:'image/jpeg'},dark};
 }
+const SCAN_MODELS=['gemini-flash-lite-latest','gemini-3.5-flash-lite','gemini-4-hydrogen'];
 async function aiScan(src,isDemo,onProgress=()=>{}){
- /* Firebase AI Logic + GoogleAIBackend (Gemini Developer API, no-cost Spark).
-    SDK must be current: firebase-ai.js did not exist in firebasejs 11.0.2, so
-    the old import failed before any model call. Models verified Dec 2026 on
-    firebase.google.com/docs/ai-logic/models: gemini-3.8-flash and
-    gemini-3.5-flash-lite are stable general-use; gemini-2.5-flash is
-    deprecated/auto-routed and gemini-2.0-flash shut down Jun 2026. */
  await ensureDb(); if(!firebaseApp)throw new Error('Firebase not ready'+(firebaseError?': '+(firebaseError.message||firebaseError):''));
  const {getAI,getGenerativeModel,GoogleAIBackend,Schema}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-ai.js');
  const item=Schema.object({properties:{
   name:Schema.string(),category:Schema.enumString({enum:FIND_CATEGORIES}),
+  verdict:Schema.enumString({enum:Object.keys(SCAN_VERDICTS)}),
+  quantity:Schema.integer(),effort:Schema.enumString({enum:['LOW','MEDIUM','HIGH']}),
   estimatedMinUsd:Schema.integer(),estimatedMaxUsd:Schema.integer(),
   rarity:Schema.enumString({enum:['COMMON','UNCOMMON','RARE','GRAIL']}),
   condition:Schema.enumString({enum:['ROUGH','FAIR','GOOD','EXCELLENT']}),
@@ -121,68 +166,86 @@ async function aiScan(src,isDemo,onProgress=()=>{}){
   safetyWarnings:Schema.array({items:Schema.string()}),skipItemsNote:Schema.string(),
   treasures:Schema.array({items:item})}});
  const ai=getAI(firebaseApp,{backend:new GoogleAIBackend()});
- const systemInstruction='You are Garbie, an expert urban salvage appraiser and vintage reseller. Analyze photos of dumpster dives, alley finds, move-out piles, and curbside castoffs. Spot genuinely worthwhile, resalable, or collectible treasures while ignoring plain cardboard, trash bags, and worthless debris. Be realistic about used resale prices in USD (do not inflate junk). Provide accurate normalized bounding box coordinates [0..1000]: boxTop, boxLeft, boxBottom, boxRight tightly framing each item. Always include concise, practical safety notes when glass, rusty metal, wiring, upholstery, or sharp edges appear. If nothing looks worth taking, return an empty treasures list and verdict SKIP_IT.';
- onProgress('📷 Preparing photo…');
- const inline=await imageToInlineData(src);
- const prompt=[{inlineData:inline},{text:'Identify every hidden treasure worth grabbing in this dumpster diving or curbside photo. Return accurate bounding boxes (0 to 1000), realistic resale ranges in USD, maker marks to verify in person, quick-flip tips, and safety notes. Up to 8 treasures, highest value first.'}];
- let lastErr=null;
- const scanErrors=[];
- const models=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-4-hydrogen'];
- const perModelMs=45000,totalCapMs=120000,startedAt=Date.now();
- for(let i=0;i<models.length;i++){
-  const modelName=models[i];
-  const remaining=totalCapMs-(Date.now()-startedAt);
-  if(remaining<=0){scanErrors.push('total scan timeout after '+Math.round(totalCapMs/1000)+'s');break;}
-  const timeoutMs=Math.min(perModelMs,remaining);
-  onProgress('🔍 Appraising with '+modelName+' ('+(i+1)+'/'+models.length+') — up to '+Math.round(timeoutMs/1000)+'s…');
-  const controller=typeof AbortController!=='undefined'?new AbortController():null;
-  let timer=null,progressTimer=null,timedOut=false;
-  try{
-   const model=getGenerativeModel(ai,{model:modelName,systemInstruction,
-    generationConfig:{responseMimeType:'application/json',responseSchema:schema,maxOutputTokens:8192}},{timeout:timeoutMs});
-   const request=model.generateContent(prompt,controller?{timeout:timeoutMs,signal:controller.signal}:{timeout:timeoutMs});
-   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{
-    timedOut=true;
-    try{controller?.abort();}catch(_){}
-    const err=new Error('timed out after '+Math.round(timeoutMs/1000)+'s');err.name='TimeoutError';err.code='scan-timeout';reject(err);
-   },timeoutMs);});
-   progressTimer=setInterval(()=>{
-    const elapsed=Math.round((Date.now()-startedAt)/1000);
-    onProgress('🔍 Still appraising with '+modelName+' ('+(i+1)+'/'+models.length+') — '+elapsed+'s elapsed, giving up at '+Math.round(timeoutMs/1000)+'s for this model…');
-   },10000);
-   const result=await Promise.race([request,timeout]);
-   const parsed=JSON.parse(result.response.text());
-   parsed.treasures=(parsed.treasures||[]).slice(0,8);
-   return parsed;
-  }catch(e){
-   lastErr=e;
-   const detail=timedOut||e.name==='AbortError'||e.code==='scan-timeout'?'timed out after '+Math.round(timeoutMs/1000)+'s':(e.code?e.code+' ':'')+(e.message||e);
-   scanErrors.push(modelName+': '+detail);console.warn('scan model',modelName,e);
-   if(i<models.length-1&&Date.now()-startedAt<totalCapMs)onProgress('⚠️ '+modelName+' '+detail+' — trying next model…');
-  }finally{clearTimeout(timer);clearInterval(progressTimer);}
+ const systemInstruction='You are Garbie, an expert urban salvage appraiser and vintage reseller. Analyze photos of dumpster dives, alley finds, move-out piles, and curbside castoffs. Spot genuinely worthwhile, resalable, or collectible treasures while ignoring plain cardboard, trash bags, and worthless debris. Be realistic about used resale prices in USD (do not inflate junk). For each item give a verdict: SELL (flip it), KEEP (worth keeping/using), DONATE, SCRAP (metal/parts value only), or SKIP (leave it). Provide accurate normalized bounding box coordinates [0..1000]: boxTop, boxLeft, boxBottom, boxRight tightly framing each item. Keep every text field under 20 words. Always include concise, practical safety notes when glass, rusty metal, wiring, upholstery, or sharp edges appear. If nothing looks worth taking, return an empty treasures list and verdict SKIP_IT.';
+ onProgress('📷 Shrinking photo for a fast upload…',15);
+ const {inline,dark}=await imageToInlineData(src);
+ if(dark)onProgress('🌙 Photo looks dark — appraising anyway; a brighter shot reads better.',20);
+ const prompt=[{inlineData:inline},{text:'Identify up to 6 hidden treasures worth grabbing in this dumpster diving or curbside photo, highest value first. Accurate bounding boxes (0-1000), realistic resale ranges in USD, verdict per item, maker marks to verify in person, quick-flip tips, safety notes.'}];
+ const scanErrors=[];let lastErr=null;
+ const perModelMs=20000,totalCapMs=55000,startedAt=Date.now();
+ scanAbort=new AbortController();
+ for(let i=0;i<SCAN_MODELS.length;i++){
+  for(let attempt=0;attempt<2;attempt++){
+   if(scanAbort.signal.aborted)throw Object.assign(new Error('scan cancelled'),{code:'scan-cancelled'});
+   const modelName=SCAN_MODELS[i];
+   const remaining=totalCapMs-(Date.now()-startedAt);
+   if(remaining<=3000){scanErrors.push('total scan timeout');i=SCAN_MODELS.length;break;}
+   const timeoutMs=Math.min(perModelMs,remaining);
+   onProgress(`🔍 Appraising (${i+1}/${SCAN_MODELS.length})…`,30+i*20);
+   const controller=new AbortController();
+   const onAbort=()=>controller.abort();
+   scanAbort.signal.addEventListener('abort',onAbort,{once:true});
+   let timer=null,timedOut=false;
+   try{
+    const model=getGenerativeModel(ai,{model:modelName,systemInstruction,
+     generationConfig:{responseMimeType:'application/json',responseSchema:schema,maxOutputTokens:4096,temperature:.2}},{timeout:timeoutMs});
+    const request=model.generateContent(prompt,{timeout:timeoutMs,signal:controller.signal});
+    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{
+     timedOut=true;try{controller.abort();}catch(_){}
+     reject(Object.assign(new Error('timed out after '+Math.round(timeoutMs/1000)+'s'),{name:'TimeoutError',code:'scan-timeout'}));
+    },timeoutMs);});
+    const result=await Promise.race([request,timeout]);
+    onProgress('✨ Sorting the treasures…',92);
+    const parsed=JSON.parse(result.response.text());
+    return normalizeScan(parsed);
+   }catch(e){
+    if(scanAbort.signal.aborted)throw Object.assign(new Error('scan cancelled'),{code:'scan-cancelled'});
+    lastErr=e;
+    const detail=timedOut||e.name==='AbortError'||e.code==='scan-timeout'?'timed out':(e.code?e.code+' ':'')+String(e.message||e).slice(0,140);
+    const overloaded=/429|overloaded|resource|quota/i.test(detail);
+    scanErrors.push(modelName+': '+detail);console.warn('scan model',modelName,e);
+    if(overloaded&&attempt===0&&Date.now()-startedAt<totalCapMs-8000){
+     onProgress('⏳ AI is busy — retrying in 3s…',35+i*20);
+     await new Promise(r=>setTimeout(r,3000));continue;
+    }
+    break;
+   }finally{clearTimeout(timer);scanAbort.signal.removeEventListener('abort',onAbort);}
+  }
  }
  const err=new Error(scanErrors.join(' | ')||'AI scan failed');err.code=lastErr?.code;err.scanErrors=scanErrors;throw err;
 }
 async function runScan(src,isDemo){
- if(scanBusy)return;scanBusy=true;
+ if(scanBusy)return;scanBusy=true;lastScanArgs={src,isDemo};
  $('#scanImg').src=src;$('#scanStage').hidden=false;$('#scanPins').innerHTML='';$('#scanResult').innerHTML='';
- $('#scanLine').hidden=false;
- $('#scanStatus').textContent='🔍 Garbie is appraising this pile…';
+ $('#scanLine').hidden=false;$('#scanProgressWrap').hidden=false;$('#scanCancel').hidden=false;$('#scanRetry').hidden=true;
+ const bar=$('#scanProgressBar');bar.style.width='5%';
+ const t0=Date.now();
+ const tick=setInterval(()=>{const el=Math.round((Date.now()-t0)/1000);
+  $('#scanElapsed').textContent=el+'s';},500);
+ const progress=(msg,pct)=>{$('#scanStatus').textContent=msg;if(pct)bar.style.width=pct+'%';};
+ progress('🔍 Garbie is appraising this pile…',8);
  try{
-  const r=await aiScan(src,isDemo,msg=>{$('#scanStatus').textContent=msg;});
+  const r=await aiScan(src,isDemo,progress);
+  bar.style.width='100%';
   renderScanResult(r);
-  $('#scanStatus').textContent='✨ Appraisal done — tap a numbered pin!';
-  saveScanSummary(r);
+  $('#scanStatus').textContent=`✨ Appraisal done in ${Math.round((Date.now()-t0)/1000)}s — tap a numbered pin!`;
+  if(!r.demo)saveScanSummary(r);
  }catch(e){
   console.warn('AI scan unavailable',e);
-  const detail=(e.scanErrors?.length?e.scanErrors.join(' · '):(e.code?e.code+': ':'')+(e.message||e));
-  const hint=/timed out|timeout|abort/i.test(detail)?'AI took too long and was stopped — check connection and retry; a smaller/clearer photo may help.':/app.?check|403|permission/i.test(detail)?'App Check may still be enforcing — wait 15 min after unenforcing, or register the web app in App Check.':/404|not.?found|model/i.test(detail)?'Model not available to this project — check AI Logic model access in Firebase console.':/429|quota|resource/i.test(detail)?'AI quota/rate limit hit — wait a bit and retry.':'Check AI Logic is enabled for the web app in Firebase console.';
-  if(isDemo){renderScanResult(DEMO_SCAN);$('#scanStatus').textContent='Demo appraisal shown — live AI failed: '+detail+' '+hint;}
-  else{$('#scanStatus').textContent='⚠️ Live AI appraisal unavailable: '+detail+' '+hint;toast('⚠️ Scan AI unavailable — see note under the photo.',6000);}
- }finally{$('#scanLine').hidden=true;scanBusy=false;}
+  if(e.code==='scan-cancelled'){$('#scanStatus').textContent='Scan cancelled.';}
+  else{
+   const detail=(e.scanErrors?.length?e.scanErrors.join(' · '):(e.code?e.code+': ':'')+(e.message||e));
+   const hint=/overloaded|429|quota|resource/i.test(detail)?'Google AI is overloaded right now — tap Retry, it usually clears in a minute.':/timed out|timeout|abort/i.test(detail)?'AI took too long — tap Retry; a closer, brighter photo helps.':/app.?check|403|permission/i.test(detail)?'App Check may be enforcing — register the web app in App Check.':'Tap Retry — if it keeps failing, check AI Logic in Firebase console.';
+   if(isDemo){renderScanResult(DEMO_SCAN);$('#scanStatus').textContent='Demo appraisal shown — live AI failed: '+detail+' '+hint;}
+   else{$('#scanStatus').textContent='⚠️ Scan failed: '+detail+' '+hint;toast('⚠️ Scan failed — tap Retry under the photo.',6000);}
+   $('#scanRetry').hidden=false;
+  }
+ }finally{clearInterval(tick);$('#scanElapsed').textContent='';$('#scanLine').hidden=true;$('#scanCancel').hidden=true;scanBusy=false;}
 }
+$('#scanCancel').onclick=()=>{if(scanAbort)scanAbort.abort();};
+$('#scanRetry').onclick=()=>{if(lastScanArgs&&!scanBusy)runScan(lastScanArgs.src,lastScanArgs.isDemo);};
 [$('#scanFile'),$('#scanTake')].forEach(inp=>inp.onchange=e=>{
- const f=e.target.files[0];if(!f)return;runScan(URL.createObjectURL(f),false);});
+ const f=e.target.files[0];e.target.value='';if(!f)return;runScan(URL.createObjectURL(f),false);});
 const sample=()=>runScan(A.demo,true);
 $('#sampleBtn').onclick=sample; $('#demoCard').onclick=sample;
 
